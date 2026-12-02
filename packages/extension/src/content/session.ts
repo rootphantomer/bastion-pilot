@@ -11,6 +11,7 @@ import {
 import { createFramer, type Framer } from './framer.js';
 import { domTypeText, keySequence } from './keys.js';
 import type { SiteProfile } from '../profiles.js';
+import type { PacingEvent } from '../pacing.js';
 
 const SCAN_TAIL_CHARS = 8192;
 const TICK_MS = 50;
@@ -41,6 +42,8 @@ export interface SessionOptions {
   /** Fixed wait before every user command is typed (including the first). */
   humanTyping?: boolean;
   humanTypingDelayMs?: number;
+  /** Called while commands queue and wait, for the countdown UI. */
+  onPacing?: (event: PacingEvent) => void;
 }
 
 export interface CommandResult {
@@ -89,6 +92,7 @@ export class TerminalSession {
   private hiddenSentinel: boolean;
   private readonly cleanOutput: boolean;
   private humanTypingDelayMs = 0;
+  private readonly onPacing?: (event: PacingEvent) => void;
 
   constructor(
     readonly socketId: string,
@@ -103,10 +107,8 @@ export class TerminalSession {
     this.bracketedPaste = opts.bracketedPaste ?? null;
     this.hiddenSentinel = opts.hiddenSentinel === true;
     this.cleanOutput = opts.cleanOutput === true;
-    this.setHumanTyping(
-      opts.humanTyping === true,
-      opts.humanTypingDelayMs ?? 30_000
-    );
+    this.onPacing = opts.onPacing;
+    this.setHumanTyping(opts.humanTyping === true, opts.humanTypingDelayMs ?? 30_000);
     this.info = {
       sessionId: this.sessionId,
       title,
@@ -169,7 +171,16 @@ export class TerminalSession {
   private async paceCommandTyping(): Promise<void> {
     const delay = this.humanTypingDelayMs;
     if (delay <= 0) return;
+    this.onPacing?.({
+      status: 'waiting',
+      endsAt: Date.now() + delay,
+      totalMs: delay,
+    });
     await sleep(delay);
+  }
+
+  private markTyping() {
+    if (this.humanTypingDelayMs > 0) this.onPacing?.({ status: 'typing' });
   }
 
   private checkWaiters() {
@@ -245,7 +256,8 @@ export class TerminalSession {
    * and multi-line payloads cannot be mangled by readline.
    *
    * With human typing enabled, every user command waits a fixed interval before
-   * it is typed, including the first one.
+   * it is typed, including the first one, and the bracketed-paste probe happens
+   * after that wait so the terminal stays quiet until typing begins.
    */
   async executeCommand(command: string, opts: ExecuteOptions = {}): Promise<CommandResult> {
     const waitMs = opts.waitMs ?? 10_000;
@@ -256,16 +268,21 @@ export class TerminalSession {
       await this.paceCommandTyping();
       const cursorBefore = this.ring.endCursor;
       const sentAt = Date.now();
+      this.markTyping();
       this.typeText(`${command}\r`);
       const status = await this.waitQuietOrTimeout(sentAt, waitMs, quietMs);
       return this.buildResult(cursorBefore, status, null, command);
     }
 
+    // Wait before the probe too: the probe types `true` into the terminal, and
+    // nothing should appear there until the human-typing delay has elapsed.
+    await this.paceCommandTyping();
+    this.markTyping();
+
     if (this.bracketedPaste === null) {
       this.bracketedPaste = await this.probeBracketedPaste(Math.max(800, Math.min(waitMs, 3_000)));
     }
 
-    await this.paceCommandTyping();
     const cursorBefore = this.ring.endCursor;
     const nonce = newSentinelNonce();
     const { waiter, done } = this.addWaiter(nonce);

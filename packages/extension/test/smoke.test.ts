@@ -134,6 +134,22 @@ describe('extension removal smoke', () => {
     expect(controller).toContain('setHumanTyping');
   });
 
+  it('shows a countdown for the human-typing wait in panel and terminal page', () => {
+    const panel = readStatic('sidepanel.html');
+    expect(panel).toContain('id="pacing"');
+
+    const panelSource = readSource('sidepanel/main.ts');
+    expect(panelSource).toContain('renderPacing');
+    expect(panelSource).toMatch(/msg\.kind === 'pacing'/);
+
+    const controller = readSource('content/controller.ts');
+    expect(controller).toContain('renderPacing');
+    expect(controller).toContain('forwardPacing');
+
+    const worker = readSource('background/service-worker.ts');
+    expect(worker).toMatch(/kind === 'pacing'/);
+  });
+
   it('keeps the side panel approval-only with no chat controls', () => {
     const html = readStatic('sidepanel.html');
     expect(html).not.toMatch(

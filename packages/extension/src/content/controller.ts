@@ -2,6 +2,7 @@ import { ToolName, type SessionInfo } from '@bastion-pilot/protocol';
 import { normalizeOrigin, profileById, type SiteProfile } from '../profiles.js';
 import { isPtyLikeBytes } from './pty.js';
 import { TerminalSession } from './session.js';
+import { pacingText, type PacingEvent } from '../pacing.js';
 
 /**
  * ISOLATED-world content controller. Bridges the MAIN-world interceptor to
@@ -97,6 +98,10 @@ class TabController {
   private lastSessionsPush = 0;
   private screenWaiters = new Map<string, (text: string) => void>();
   private screenSeq = 0;
+  private pacingEl: HTMLDivElement | null = null;
+  private pacingTimer: ReturnType<typeof setInterval> | null = null;
+  private pacingHideTimer: ReturnType<typeof setTimeout> | null = null;
+  private pacingVisible = false;
 
   async start() {
     if (window.__bastionPilotController) return;
@@ -114,6 +119,7 @@ class TabController {
           this.settings.humanTyping === true,
           this.settings.humanTypingDelayMs ?? 30_000
         );
+        if (this.settings.humanTyping !== true) this.hidePacing();
       }
     });
 
@@ -219,10 +225,89 @@ class TabController {
         hiddenSentinel: this.settings?.hiddenSentinel === true,
         humanTyping: this.settings?.humanTyping === true,
         humanTypingDelayMs: this.settings?.humanTypingDelayMs ?? 30_000,
+        onPacing: (event) => {
+          this.renderPacing(event);
+          this.forwardPacing(event);
+        },
       }
     );
     this.session.feed(firstFrame);
     void this.registerWithWorker();
+  }
+
+  /* ----------------------- pacing overlay ----------------------- */
+
+  /**
+   * Floating badge in the terminal page while a human-typing wait runs. It is
+   * local DOM only: it never enters the PTY stream or the bastion recording.
+   */
+  private renderPacing(event: PacingEvent) {
+    if (event.status === 'idle') {
+      this.hidePacing();
+      return;
+    }
+
+    this.clearPacingTimers();
+    const el = this.ensurePacingEl();
+    this.pacingVisible = true;
+    const paint = () => {
+      const { text, done } = pacingText(event);
+      el.textContent = text;
+      if (!done) return;
+      if (this.pacingTimer) clearInterval(this.pacingTimer);
+      this.pacingTimer = null;
+      this.pacingHideTimer = setTimeout(() => this.hidePacing(), 1_500);
+    };
+    paint();
+    if (event.status === 'waiting') this.pacingTimer = setInterval(paint, 250);
+  }
+
+  private forwardPacing(event: PacingEvent) {
+    try {
+      this.port?.postMessage({ kind: 'pacing', state: event });
+    } catch {
+      /* port dying; reconnect logic handles it */
+    }
+  }
+
+  private ensurePacingEl(): HTMLDivElement {
+    if (this.pacingEl) return this.pacingEl;
+    const el = document.createElement('div');
+    el.id = 'bastion-pilot-pacing';
+    Object.assign(el.style, {
+      position: 'fixed',
+      right: '18px',
+      bottom: '18px',
+      zIndex: '2147483647',
+      padding: '9px 13px',
+      borderRadius: '10px',
+      background: 'rgba(16, 32, 36, 0.92)',
+      color: '#f3fbf9',
+      font: '600 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace',
+      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.24)',
+      pointerEvents: 'none',
+    });
+    (document.body ?? document.documentElement).appendChild(el);
+    this.pacingEl = el;
+    return el;
+  }
+
+  private hidePacing() {
+    this.clearPacingTimers();
+    this.removePacingEl();
+    this.pacingVisible = false;
+  }
+
+  private removePacingEl() {
+    this.pacingEl?.remove();
+    this.pacingEl = null;
+  }
+
+  private clearPacingTimers() {
+    if (this.pacingTimer) clearInterval(this.pacingTimer);
+    if (this.pacingHideTimer) clearTimeout(this.pacingHideTimer);
+    this.pacingTimer = null;
+    this.pacingHideTimer = null;
   }
 
   private writeSocket(socketId: string, data: string | ArrayBuffer) {
