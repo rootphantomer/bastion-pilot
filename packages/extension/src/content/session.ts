@@ -38,6 +38,9 @@ export interface SessionOptions {
   hiddenSentinel?: boolean;
   /** Strip shell echo, prompts and sentinel markers from command results. */
   cleanOutput?: boolean;
+  /** Fixed wait before every user command is typed (including the first). */
+  humanTyping?: boolean;
+  humanTypingDelayMs?: number;
 }
 
 export interface CommandResult {
@@ -85,6 +88,7 @@ export class TerminalSession {
   private bracketedPaste: boolean | null;
   private hiddenSentinel: boolean;
   private readonly cleanOutput: boolean;
+  private humanTypingDelayMs = 0;
 
   constructor(
     readonly socketId: string,
@@ -99,6 +103,10 @@ export class TerminalSession {
     this.bracketedPaste = opts.bracketedPaste ?? null;
     this.hiddenSentinel = opts.hiddenSentinel === true;
     this.cleanOutput = opts.cleanOutput === true;
+    this.setHumanTyping(
+      opts.humanTyping === true,
+      opts.humanTypingDelayMs ?? 30_000
+    );
     this.info = {
       sessionId: this.sessionId,
       title,
@@ -151,6 +159,17 @@ export class TerminalSession {
   /** Toggle the invisible sentinel without recreating the session. */
   setHiddenSentinel(hidden: boolean) {
     this.hiddenSentinel = hidden;
+  }
+
+  /** Toggle fixed pre-command pacing without recreating the session. */
+  setHumanTyping(enabled: boolean, delayMs: number) {
+    this.humanTypingDelayMs = enabled === true ? Math.max(0, Math.floor(delayMs)) : 0;
+  }
+
+  private async paceCommandTyping(): Promise<void> {
+    const delay = this.humanTypingDelayMs;
+    if (delay <= 0) return;
+    await sleep(delay);
   }
 
   private checkWaiters() {
@@ -224,14 +243,18 @@ export class TerminalSession {
    * The first sentinel-attached command probes the shell for bracketed-paste
    * support; when supported, commands are typed inside paste markers so tabs
    * and multi-line payloads cannot be mangled by readline.
+   *
+   * With human typing enabled, every user command waits a fixed interval before
+   * it is typed, including the first one.
    */
   async executeCommand(command: string, opts: ExecuteOptions = {}): Promise<CommandResult> {
     const waitMs = opts.waitMs ?? 10_000;
     const quietMs = opts.quietMs ?? 800;
     const attachSentinel = opts.attachSentinel !== false;
-    const cursorBefore = this.ring.endCursor;
 
     if (!attachSentinel) {
+      await this.paceCommandTyping();
+      const cursorBefore = this.ring.endCursor;
       const sentAt = Date.now();
       this.typeText(`${command}\r`);
       const status = await this.waitQuietOrTimeout(sentAt, waitMs, quietMs);
@@ -242,6 +265,8 @@ export class TerminalSession {
       this.bracketedPaste = await this.probeBracketedPaste(Math.max(800, Math.min(waitMs, 3_000)));
     }
 
+    await this.paceCommandTyping();
+    const cursorBefore = this.ring.endCursor;
     const nonce = newSentinelNonce();
     const { waiter, done } = this.addWaiter(nonce);
 

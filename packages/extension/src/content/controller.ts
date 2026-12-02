@@ -34,6 +34,8 @@ interface Settings {
   sites: Array<{ origin: string; profileId?: string }>;
   defaultWaitMs?: number;
   hiddenSentinel?: boolean;
+  humanTyping?: boolean;
+  humanTypingDelayMs?: number;
 }
 
 declare global {
@@ -62,6 +64,8 @@ async function loadSettings(): Promise<Settings> {
       sites: settings?.sites ?? [],
       defaultWaitMs: settings?.defaultWaitMs ?? 10_000,
       hiddenSentinel: settings?.hiddenSentinel === true,
+      humanTyping: settings?.humanTyping === true,
+      humanTypingDelayMs: settings?.humanTypingDelayMs ?? 30_000,
     };
   } catch {
     return {
@@ -70,6 +74,8 @@ async function loadSettings(): Promise<Settings> {
       sites: [],
       defaultWaitMs: 10_000,
       hiddenSentinel: false,
+      humanTyping: false,
+      humanTypingDelayMs: 30_000,
     };
   }
 }
@@ -104,6 +110,10 @@ class TabController {
       if (area === 'sync' && changes[SETTINGS_KEY]) {
         this.settings = await loadSettings();
         this.session?.setHiddenSentinel(this.settings.hiddenSentinel === true);
+        this.session?.setHumanTyping(
+          this.settings.humanTyping === true,
+          this.settings.humanTypingDelayMs ?? 30_000
+        );
       }
     });
 
@@ -207,6 +217,8 @@ class TabController {
         bracketedPaste: profile.io?.bracketedPaste,
         cleanOutput: profile.io?.cleanOutput,
         hiddenSentinel: this.settings?.hiddenSentinel === true,
+        humanTyping: this.settings?.humanTyping === true,
+        humanTypingDelayMs: this.settings?.humanTypingDelayMs ?? 30_000,
       }
     );
     this.session.feed(firstFrame);

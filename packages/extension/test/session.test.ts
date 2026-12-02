@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { sentinelCommandFor } from '@bastion-pilot/protocol';
-import { TerminalSession, cleanTerminalEcho } from '../src/content/session.js';
+import {
+  TerminalSession,
+  cleanTerminalEcho,
+} from '../src/content/session.js';
 import { GENERIC_XTERM_PROFILE } from '../src/profiles.js';
 import { keySequence } from '../src/content/keys.js';
 
@@ -119,6 +122,43 @@ describe('TerminalSession', () => {
     expect(result.status).toBe('completed');
     expect(result.text).toContain('/srv/app');
   });
+
+  it('waits a fixed interval before every command when human typing is on', async () => {
+    const writes: Array<{ text: string; at: number }> = [];
+    const session = new TerminalSession(
+      'ws_human',
+      GENERIC_XTERM_PROFILE,
+      (data) => writes.push({ text: decoder.decode(data as ArrayBuffer), at: Date.now() }),
+      'https://bastion.example.com/koko/',
+      'web-01',
+      {
+        bracketedPaste: false,
+        humanTyping: true,
+        humanTypingDelayMs: 50,
+      }
+    );
+    const feed = (text: string) => session.feed(encoder.encode(text).buffer);
+
+    const firstStart = Date.now();
+    const first = session.executeCommand('one', { waitMs: 200 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writes).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.at - firstStart).toBeGreaterThanOrEqual(40);
+    feed(`__BP_${extractNonce(writes[0]!.text)}_0__\r\n`);
+    await first;
+
+    const secondStart = Date.now();
+    const second = session.executeCommand('two', { waitMs: 200 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writes).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(writes).toHaveLength(2);
+    expect(writes[1]!.at - secondStart).toBeGreaterThanOrEqual(40);
+    feed(`__BP_${extractNonce(writes[1]!.text)}_0__\r\n`);
+    await second;
+  }, 3_000);
 
   it('times out when the command produces no sentinel', async () => {
     const h = makeSession();
