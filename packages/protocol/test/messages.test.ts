@@ -104,4 +104,13 @@ describe('messages', () => {
       false
     );
   });
+
+  it('drops the internal marker so clients cannot bypass the human-typing wait', () => {
+    const parsed = toolSchema('send_command').parse({
+      sessionId: 's',
+      command: 'ls',
+      internal: true,
+    });
+    expect(parsed).not.toHaveProperty('internal');
+  });
 });

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { sentinelCommandFor } from '@bastion-pilot/protocol';
-import { TerminalSession, cleanTerminalEcho } from '../src/content/session.js';
+import {
+  TerminalSession,
+  cleanTerminalEcho,
+  type SessionOptions,
+} from '../src/content/session.js';
 import { GENERIC_XTERM_PROFILE } from '../src/profiles.js';
 import { keySequence } from '../src/content/keys.js';
 
@@ -13,7 +17,11 @@ interface Harness {
   feed(text: string): void;
 }
 
-function makeSession(bracketedPaste: boolean | null = false, hiddenSentinel = false): Harness {
+function makeSession(
+  bracketedPaste: boolean | null = false,
+  hiddenSentinel = false,
+  extra: SessionOptions = {}
+): Harness {
   const writes: string[] = [];
   const session = new TerminalSession(
     'ws_1',
@@ -21,7 +29,7 @@ function makeSession(bracketedPaste: boolean | null = false, hiddenSentinel = fa
     (data) => writes.push(decoder.decode(data as ArrayBuffer)),
     'https://bastion.example.com/koko/',
     'web-01',
-    { bracketedPaste, hiddenSentinel }
+    { bracketedPaste, hiddenSentinel, ...extra }
   );
   return {
     session,
@@ -195,6 +203,64 @@ describe('TerminalSession', () => {
     const result = await promise;
     expect(result.status).toBe('completed');
   }, 4_000);
+
+  it('consumes queued commands one at a time, in request order', async () => {
+    const events: string[] = [];
+    const writes: Array<{ text: string; at: number }> = [];
+    const session = new TerminalSession(
+      'ws_queue',
+      GENERIC_XTERM_PROFILE,
+      (data) => writes.push({ text: decoder.decode(data as ArrayBuffer), at: Date.now() }),
+      'https://bastion.example.com/koko/',
+      'web-01',
+      {
+        bracketedPaste: false,
+        humanTyping: true,
+        humanTypingDelayMs: 30,
+        onPacing: (event) =>
+          events.push(
+            event.status === 'waiting'
+              ? `waiting:${event.queuedBehind ?? 0}`
+              : event.status
+          ),
+      }
+    );
+    const feed = (text: string) => session.feed(encoder.encode(text).buffer);
+
+    const first = session.executeCommand('first', { waitMs: 2_000 });
+    const second = session.executeCommand('second', { waitMs: 2_000 });
+
+    await new Promise((r) => setTimeout(r, 60));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.text).toContain('first');
+    expect(events).toEqual(['queued', 'waiting:1', 'typing']);
+
+    feed(`__BP_${extractNonce(writes[0]!.text)}_0__\r\n`);
+    await first;
+    await new Promise((r) => setTimeout(r, 60));
+    expect(writes).toHaveLength(2);
+    expect(writes[1]!.text).toContain('second');
+
+    feed(`__BP_${extractNonce(writes[1]!.text)}_0__\r\n`);
+    await second;
+    expect(events).toContain('waiting:0');
+    expect(events.at(-1)).toBe('idle');
+  }, 4_000);
+
+  it('skips the human-typing wait for internal commands', async () => {
+    const events: string[] = [];
+    const h = makeSession(false, false, {
+      humanTyping: true,
+      humanTypingDelayMs: 5_000,
+      onPacing: (event) => events.push(event.status),
+    });
+    const result = await h.session.executeCommand('ls', { waitMs: 120, pacing: false });
+    expect(h.writes).toHaveLength(1);
+    expect(h.writes[0]).toContain('ls');
+    expect(result.status).toBe('timeout');
+    // No countdown/typing UI for staging commands; only the queue-drained signal.
+    expect(events).toEqual(['idle']);
+  }, 3_000);
 
   it('times out when the command produces no sentinel', async () => {
     const h = makeSession();

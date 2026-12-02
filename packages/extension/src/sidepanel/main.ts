@@ -120,13 +120,14 @@ function hidePacing() {
 
 /**
  * Mirror the countdown reported by the terminal tab. The tab owns the real
- * wait, so the panel never starts its own timer.
+ * wait, so queued commands are shown in the order they will be consumed.
  */
 function renderPacing(event: PacingEvent) {
   if (event.status === 'idle') {
     hidePacing();
     return;
   }
+  if (event.status === 'queued' && pacingVisible) return;
 
   clearPacingTimers();
   pacingEl.classList.remove('hidden');
@@ -252,7 +253,8 @@ function handleChatEvent(message: ChatEventMessage['message']) {
   switch (message.type) {
     case 'shared_context_event': {
       const entry = payload.entry as
-        { source?: string; role?: string; content?: string } | undefined;
+        | { source?: string; role?: string; content?: string }
+        | undefined;
       if (entry?.source === 'mcp' && entry.content) {
         removeEmptyHint();
         addSharedAgentMessage(entry.role ?? 'note', entry.content);

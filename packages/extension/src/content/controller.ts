@@ -246,6 +246,9 @@ class TabController {
       this.hidePacing();
       return;
     }
+    // A queued notice must not overwrite the countdown of the command that is
+    // currently at the head of the queue.
+    if (event.status === 'queued' && this.pacingVisible) return;
 
     this.clearPacingTimers();
     const el = this.ensurePacingEl();
@@ -427,6 +430,9 @@ class TabController {
                 ? params.waitMs
                 : (this.settings?.defaultWaitMs ?? 10_000),
             attachSentinel: params.attachSentinel !== false,
+            // File transfers stage their own commands; pacing them would add
+            // the full delay to every ~30 KB batch.
+            pacing: params.internal !== true,
           });
           reply(true, result);
           return;

@@ -145,6 +145,7 @@ describe('extension removal smoke', () => {
     const controller = readSource('content/controller.ts');
     expect(controller).toContain('renderPacing');
     expect(controller).toContain('forwardPacing');
+    expect(controller).toMatch(/pacing:\s*params\.internal !== true/);
 
     const worker = readSource('background/service-worker.ts');
     expect(worker).toMatch(/kind === 'pacing'/);
