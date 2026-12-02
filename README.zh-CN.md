@@ -49,7 +49,8 @@ Claude Code / Codex            侧边栏
 - **命令完成判定可靠。** 输入命令后追加的哨兵会带回退出码。默认保留可见标记；在扩展设置中
   开启“命令完成标记不脏屏”后，哨兵会擦掉自己的回显行，并把退出码塞进 APC 转义串（终端会吞掉、
   不显示），让堡垒机画面看起来就像人手动敲了这条命令。退出码恰好触发一次；交互场景由静默检测
-  和超时兜底。
+  和超时兜底。扩展设置里的“模拟人工”会在每条 `send_command`（含首条）输入前
+  增加固定等待，`send_key` 和只读工具不受影响。
 - **产品差异被压进很薄的 profile。** WebSocket 传输层是通用的；分帧方式（raw / JSON /
   base64 / Guacamole）和 DOM 线索放在声明式的站点 profile 里。JumpServer、mingyu V2.0
   内置支持；任何 xterm.js 系的产品用通用 profile 即可。
@@ -187,8 +188,9 @@ Claude Code / Codex 自己的客户端里对话，并配好 `bastion-pilot mcp`�
 | `output.maxInlineChars`        | `6000`    | 超过则截断 + 落盘                                    |
 | `transcripts.enabled`          | `true`    | 按会话记录终端转录到 `~/.bastion-pilot/transcripts/` |
 
-插件侧设置（选项页）：服务地址、配对令牌、已授权站点及每个站点的站点 profile
-（`generic-xterm` / `jumpserver` / `anheng-mingyu`）。插件不保存任何远程 AI 服务商凭据。
+插件侧设置（选项页）：服务地址、配对令牌、已授权站点、每个站点的站点 profile
+（`generic-xterm` / `jumpserver` / `anheng-mingyu`）、终端行为开关和可选的模拟人工输入间隔。
+插件不保存任何远程 AI 服务商凭据。
 终端命令在默认严格模式下每次都必须经过用户批准；只读的会话发现和输出读取不会改变服务器状态。
 
 ## 常见问题

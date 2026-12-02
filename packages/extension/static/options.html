@@ -63,6 +63,29 @@
           </span>
         </label>
         <p id="sentinel-result" class="result"></p>
+
+        <label class="toggle-row">
+          <input id="human-typing" type="checkbox" />
+          <span>
+            <strong>模拟人工</strong>
+            <small>
+              默认关闭。开启后，每条 <code>send_command</code> 在敲入终端前固定等待一段时间（含首条），
+              <code>send_key</code> 和只读工具不受影响。修改后立即生效。
+            </small>
+          </span>
+        </label>
+        <label>
+          命令输入间隔（秒，1–300）
+          <input
+            id="human-typing-delay"
+            type="number"
+            min="1"
+            max="300"
+            step="1"
+            value="30"
+          />
+        </label>
+        <p id="human-typing-result" class="result"></p>
       </section>
 
       <section>

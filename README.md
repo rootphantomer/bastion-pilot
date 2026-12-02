@@ -56,6 +56,8 @@ Claude Code / Codex            Side panel
   in the extension settings to erase the echoed sentinel line and report the code inside an APC
   string (which terminals consume without drawing). The exit code resolves exactly once; quiet
   detection and timeouts back it up for interactive situations.
+- **Optional human-like pacing.** The extension settings can add a fixed wait before every
+  `send_command` is typed (including the first). `send_key` and read-only tools are unaffected.
 - **Products are abstracted into thin profiles.** WebSocket transport is universal; framing
   (raw / JSON / base64 / Guacamole) and DOM hints live in declarative site profiles. JumpServer and
   Anheng Mingyu V2.0 ship built in; anything xterm.js-based works with the generic profile.
@@ -190,9 +192,9 @@ approval and audit path.
 | `output.maxInlineChars`        | `6000`    | larger outputs are truncated + saved to a file                               |
 | `transcripts.enabled`          | `true`    | per-session terminal transcripts under `~/.bastion-pilot/transcripts/`       |
 
-Extension-side settings (options page): daemon URL, pairing token, granted origins and the site
-profile per origin (`generic-xterm` / `jumpserver` / `anheng-mingyu`). The extension stores no
-remote AI provider credentials.
+Extension-side settings (options page): daemon URL, pairing token, granted origins, the site
+profile per origin (`generic-xterm` / `jumpserver` / `anheng-mingyu`), terminal behavior switches,
+and the optional human-like command delay. The extension stores no remote AI provider credentials.
 
 ## Troubleshooting
 

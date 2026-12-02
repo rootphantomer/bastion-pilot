@@ -4,6 +4,9 @@
  */
 
 const SETTINGS_KEY = 'settings';
+const DEFAULT_HUMAN_TYPING_DELAY_MS = 30_000;
+const MIN_HUMAN_TYPING_DELAY_S = 1;
+const MAX_HUMAN_TYPING_DELAY_S = 300;
 
 interface SiteEntry {
   origin: string;
@@ -16,6 +19,8 @@ interface Settings {
   sites: SiteEntry[];
   defaultWaitMs?: number;
   hiddenSentinel?: boolean;
+  humanTyping?: boolean;
+  humanTypingDelayMs?: number;
 }
 
 const DEFAULTS: Settings = {
@@ -23,6 +28,8 @@ const DEFAULTS: Settings = {
   token: '',
   sites: [],
   hiddenSentinel: false,
+  humanTyping: false,
+  humanTypingDelayMs: DEFAULT_HUMAN_TYPING_DELAY_MS,
 };
 
 const urlInput = document.getElementById('daemon-url') as HTMLInputElement;
@@ -36,6 +43,9 @@ const siteList = document.getElementById('site-list') as HTMLUListElement;
 const permissionHint = document.getElementById('permission-hint') as HTMLElement;
 const hiddenSentinelInput = document.getElementById('hidden-sentinel') as HTMLInputElement;
 const sentinelResult = document.getElementById('sentinel-result') as HTMLElement;
+const humanTypingInput = document.getElementById('human-typing') as HTMLInputElement;
+const humanTypingDelayInput = document.getElementById('human-typing-delay') as HTMLInputElement;
+const humanTypingResult = document.getElementById('human-typing-result') as HTMLElement;
 document.querySelector('.ver')!.textContent = `v${chrome.runtime.getManifest().version}`;
 
 let settings: Settings = { ...DEFAULTS };
@@ -50,6 +60,10 @@ async function load() {
   urlInput.value = settings.daemonUrl;
   tokenInput.value = settings.token;
   hiddenSentinelInput.checked = settings.hiddenSentinel === true;
+  humanTypingInput.checked = settings.humanTyping === true;
+  humanTypingDelayInput.value = String(
+    Math.round((settings.humanTypingDelayMs ?? DEFAULT_HUMAN_TYPING_DELAY_MS) / 1_000)
+  );
   renderSites();
 }
 
@@ -82,6 +96,34 @@ hiddenSentinelInput.addEventListener('change', () => {
       sentinelResult.className = 'result err';
     });
 });
+
+function normalizedHumanTypingDelaySeconds(): number {
+  const raw = Number.parseInt(humanTypingDelayInput.value, 10);
+  const seconds = Number.isFinite(raw) ? raw : DEFAULT_HUMAN_TYPING_DELAY_MS / 1_000;
+  return Math.min(MAX_HUMAN_TYPING_DELAY_S, Math.max(MIN_HUMAN_TYPING_DELAY_S, seconds));
+}
+
+function saveHumanTypingSettings() {
+  const seconds = normalizedHumanTypingDelaySeconds();
+  humanTypingDelayInput.value = String(seconds);
+  settings.humanTyping = humanTypingInput.checked;
+  settings.humanTypingDelayMs = seconds * 1_000;
+  humanTypingResult.textContent = '正在保存…';
+  humanTypingResult.className = 'result';
+  chrome.storage.sync
+    .set({ [SETTINGS_KEY]: settings })
+    .then(() => {
+      humanTypingResult.textContent = '已保存，之后的 send_command 立即生效。';
+      humanTypingResult.className = 'result ok';
+    })
+    .catch((err) => {
+      humanTypingResult.textContent = `保存失败：${(err as Error).message}`;
+      humanTypingResult.className = 'result err';
+    });
+}
+
+humanTypingInput.addEventListener('change', saveHumanTypingSettings);
+humanTypingDelayInput.addEventListener('change', saveHumanTypingSettings);
 
 testBtn.addEventListener('click', () => {
   const url = urlInput.value.trim() || DEFAULTS.daemonUrl;

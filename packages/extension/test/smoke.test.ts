@@ -120,6 +120,20 @@ describe('extension removal smoke', () => {
     expect(controller).toMatch(/hiddenSentinel:\s*this\.settings\?\.hiddenSentinel === true/);
   });
 
+  it('exposes the human-typing switch on the options page', () => {
+    const html = readStatic('options.html');
+    expect(html).toContain('id="human-typing"');
+    expect(html).toContain('id="human-typing-delay"');
+    expect(html).toContain('模拟人工');
+
+    const source = readSource('options/main.ts');
+    expect(source).toMatch(/humanTypingDelayMs/);
+    expect(source).toMatch(/MIN_HUMAN_TYPING_DELAY_S/);
+
+    const controller = readSource('content/controller.ts');
+    expect(controller).toContain('setHumanTyping');
+  });
+
   it('keeps the side panel approval-only with no chat controls', () => {
     const html = readStatic('sidepanel.html');
     expect(html).not.toMatch(
