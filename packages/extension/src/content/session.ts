@@ -113,10 +113,7 @@ export class TerminalSession {
     this.hiddenSentinel = opts.hiddenSentinel === true;
     this.cleanOutput = opts.cleanOutput === true;
     this.onPacing = opts.onPacing;
-    this.setHumanTyping(
-      opts.humanTyping === true,
-      opts.humanTypingDelayMs ?? 30_000
-    );
+    this.setHumanTyping(opts.humanTyping === true, opts.humanTypingDelayMs ?? 30_000);
     this.info = {
       sessionId: this.sessionId,
       title,

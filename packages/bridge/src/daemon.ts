@@ -512,8 +512,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
       tool,
       (result as Record<string, unknown>)?.exitCode as number | undefined,
       ((result as Record<string, unknown>)?.text ?? (result as Record<string, unknown>)?.screen) as
-        | string
-        | undefined
+        string | undefined
     );
     if (source === 'mcp') {
       sharedContext.append({

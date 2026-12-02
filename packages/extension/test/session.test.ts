@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sentinelCommandFor } from '@bastion-pilot/protocol';
-import {
-  TerminalSession,
-  cleanTerminalEcho,
-  type SessionOptions,
-} from '../src/content/session.js';
+import { TerminalSession, cleanTerminalEcho, type SessionOptions } from '../src/content/session.js';
 import { GENERIC_XTERM_PROFILE } from '../src/profiles.js';
 import { keySequence } from '../src/content/keys.js';
 
@@ -219,9 +215,7 @@ describe('TerminalSession', () => {
         humanTypingDelayMs: 30,
         onPacing: (event) =>
           events.push(
-            event.status === 'waiting'
-              ? `waiting:${event.queuedBehind ?? 0}`
-              : event.status
+            event.status === 'waiting' ? `waiting:${event.queuedBehind ?? 0}` : event.status
           ),
       }
     );
