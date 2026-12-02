@@ -65,12 +65,12 @@
           try {
             var ch = probe.decode(new Uint8Array([hi, lo]));
             if (ch && ch !== '\ufffd' && table[ch] === undefined) table[ch] = [hi, lo];
-          } catch (e) {
+          } catch {
             /* 非法双字节码位 */
           }
         }
       }
-    } catch (e) {
+    } catch {
       table = null; // 环境不支持 gb18030：退化为 UTF-8
     }
     GB_TABLE = table;
@@ -120,7 +120,7 @@
       var bytes;
       try {
         bytes = base64ToBytes(b64);
-      } catch (e) {
+      } catch {
         return;
       }
       var decoder;
@@ -138,7 +138,7 @@
     function tryTextDecoder(label) {
       try {
         return new TextDecoder(label);
-      } catch (e) {
+      } catch {
         return null;
       }
     }
@@ -226,7 +226,7 @@
       if (!fit) return;
       try {
         fit.fit();
-      } catch (e) {
+      } catch {
         /* 容器尚未显示时忽略 */
       }
     }
@@ -258,7 +258,7 @@
       if (typeof cfg.onStatus === 'function') {
         try {
           cfg.onStatus(status());
-        } catch (e) {
+        } catch {
           /* 页面回调异常不影响终端 */
         }
       }
@@ -284,7 +284,7 @@
         try {
           old.onclose = null;
           old.close();
-        } catch (e) {
+        } catch {
           /* 已关闭 */
         }
       }
@@ -369,7 +369,7 @@
     if (typeof cfg.onReady === 'function') {
       try {
         cfg.onReady(api);
-      } catch (e) {
+      } catch {
         /* 页面回调异常不影响终端 */
       }
     }

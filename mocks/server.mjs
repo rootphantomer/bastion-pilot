@@ -218,7 +218,10 @@ function makeShell(query) {
           `Linux ${state.host} 4.19.91-27.1.an8.x86_64 #1 SMP mock Mon Oct 6 10:00:00 UTC 2025 x86_64 GNU/Linux`
         );
         nl();
-      } else (w('Linux'), nl());
+      } else {
+        w('Linux');
+        nl();
+      }
       return 0;
     },
     date() {
@@ -465,7 +468,6 @@ function makeShell(query) {
       while (j < data.length && !(data[j] >= '@' && data[j] <= '~')) j += 1;
       if (j >= data.length) return data.length;
       const final = data[j];
-      const body = data.slice(start + 2, j);
       if (final === 'A' || final === 'B') historyMove(final);
       // '200~' / '201~' = bracketed paste 开始/结束，readline 会吃掉
       return j;
