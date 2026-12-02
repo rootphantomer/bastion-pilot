@@ -387,11 +387,16 @@ chrome.runtime.onConnect.addListener((port) => {
         ok?: boolean;
         data?: unknown;
         error?: string;
+        state?: unknown;
       }) => {
         if (msg.kind === 'register' && msg.session) {
           registry.upsert(port, msg.session);
         } else if (msg.kind === 'sessions' && msg.sessions) {
           for (const info of msg.sessions) registry.upsert(port, info);
+        } else if (msg.kind === 'pacing' && msg.state) {
+          // Human-typing countdown comes from the tab doing the typing; the
+          // panel only mirrors it.
+          forwardToPanels({ kind: 'pacing', state: msg.state });
         } else if (msg.kind === 'tool-result' && msg.requestId) {
           const pending = pendingTools.get(msg.requestId);
           if (!pending) return;

@@ -56,8 +56,9 @@ Claude Code / Codex            Side panel
   in the extension settings to erase the echoed sentinel line and report the code inside an APC
   string (which terminals consume without drawing). The exit code resolves exactly once; quiet
   detection and timeouts back it up for interactive situations.
-- **Optional human-like pacing.** The extension settings can add a fixed wait before every
-  `send_command` is typed (including the first). `send_key` and read-only tools are unaffected.
+- **Optional human-like pacing.** The extension settings can add a fixed wait after approval and
+  before every `send_command` is typed (including the first), with a live countdown in the side
+  panel and on the terminal page. `send_key` and read-only tools are unaffected.
 - **Products are abstracted into thin profiles.** WebSocket transport is universal; framing
   (raw / JSON / base64 / Guacamole) and DOM hints live in declarative site profiles. JumpServer and
   Anheng Mingyu V2.0 ship built in; anything xterm.js-based works with the generic profile.

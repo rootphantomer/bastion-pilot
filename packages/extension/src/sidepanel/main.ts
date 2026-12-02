@@ -8,6 +8,8 @@
  * stays on disk for MCP clients; reopen the panel to start from an empty feed.
  */
 
+import { pacingText, type PacingEvent } from '../pacing.js';
+
 interface StateMessage {
   kind: 'state';
   connected: boolean;
@@ -39,7 +41,12 @@ interface ChatEventMessage {
   };
 }
 
-type PortMessage = StateMessage | ChatEventMessage;
+interface PacingMessage {
+  kind: 'pacing';
+  state: PacingEvent;
+}
+
+type PortMessage = StateMessage | ChatEventMessage | PacingMessage;
 
 const port = chrome.runtime.connect({ name: 'panel' });
 
@@ -51,6 +58,7 @@ const approvalsEl = document.getElementById('approvals')!;
 const emptyHint = document.querySelector('.empty-hint');
 const activityEl = document.getElementById('activity')!;
 const activityText = document.getElementById('activity-text')!;
+const pacingEl = document.getElementById('pacing')!;
 
 let agentConnected = false;
 let selectedSessionId = '';
@@ -91,6 +99,48 @@ function addSharedAgentMessage(role: string, text: string) {
   div.textContent = role === 'user' ? text : `本地 Agent · ${text}`;
   transcript.appendChild(div);
   scrollBottom();
+}
+
+let pacingTimer: ReturnType<typeof setInterval> | null = null;
+let pacingHideTimer: ReturnType<typeof setTimeout> | null = null;
+let pacingVisible = false;
+
+function clearPacingTimers() {
+  if (pacingTimer) clearInterval(pacingTimer);
+  if (pacingHideTimer) clearTimeout(pacingHideTimer);
+  pacingTimer = null;
+  pacingHideTimer = null;
+}
+
+function hidePacing() {
+  clearPacingTimers();
+  pacingEl.classList.add('hidden');
+  pacingVisible = false;
+}
+
+/**
+ * Mirror the countdown reported by the terminal tab. The tab owns the real
+ * wait, so the panel never starts its own timer.
+ */
+function renderPacing(event: PacingEvent) {
+  if (event.status === 'idle') {
+    hidePacing();
+    return;
+  }
+
+  clearPacingTimers();
+  pacingEl.classList.remove('hidden');
+  pacingVisible = true;
+  const paint = () => {
+    const { text, done } = pacingText(event);
+    pacingEl.textContent = text;
+    if (!done) return;
+    if (pacingTimer) clearInterval(pacingTimer);
+    pacingTimer = null;
+    pacingHideTimer = setTimeout(() => hidePacing(), 1_500);
+  };
+  paint();
+  if (event.status === 'waiting') pacingTimer = setInterval(paint, 250);
 }
 
 function toolLabel(tool: string): string {
@@ -202,8 +252,7 @@ function handleChatEvent(message: ChatEventMessage['message']) {
   switch (message.type) {
     case 'shared_context_event': {
       const entry = payload.entry as
-        | { source?: string; role?: string; content?: string }
-        | undefined;
+        { source?: string; role?: string; content?: string } | undefined;
       if (entry?.source === 'mcp' && entry.content) {
         removeEmptyHint();
         addSharedAgentMessage(entry.role ?? 'note', entry.content);
@@ -223,6 +272,8 @@ port.onMessage.addListener((msg: PortMessage) => {
     renderState(msg);
   } else if (msg.kind === 'chat-event') {
     handleChatEvent(msg.message);
+  } else if (msg.kind === 'pacing') {
+    renderPacing(msg.state);
   }
 });
 

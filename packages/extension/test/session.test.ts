@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sentinelCommandFor } from '@bastion-pilot/protocol';
-import {
-  TerminalSession,
-  cleanTerminalEcho,
-} from '../src/content/session.js';
+import { TerminalSession, cleanTerminalEcho } from '../src/content/session.js';
 import { GENERIC_XTERM_PROFILE } from '../src/profiles.js';
 import { keySequence } from '../src/content/keys.js';
 
@@ -159,6 +156,45 @@ describe('TerminalSession', () => {
     feed(`__BP_${extractNonce(writes[1]!.text)}_0__\r\n`);
     await second;
   }, 3_000);
+
+  it('starts the human-typing wait before probing the shell', async () => {
+    const writes: Array<{ text: string; at: number }> = [];
+    const events: string[] = [];
+    const session = new TerminalSession(
+      'ws_probe',
+      GENERIC_XTERM_PROFILE,
+      (data) => writes.push({ text: decoder.decode(data as ArrayBuffer), at: Date.now() }),
+      'https://bastion.example.com/koko/',
+      'web-01',
+      {
+        bracketedPaste: null,
+        humanTyping: true,
+        humanTypingDelayMs: 60,
+        onPacing: (event) => events.push(event.status),
+      }
+    );
+    const feed = (text: string) => session.feed(encoder.encode(text).buffer);
+
+    const startedAt = Date.now();
+    const promise = session.executeCommand('ls', { waitMs: 800 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writes).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, 70));
+    expect(writes[0]!.at - startedAt).toBeGreaterThanOrEqual(50);
+    expect(writes[0]!.text).toContain('true'); // the probe, never the command
+    expect(events.slice(0, 2)).toEqual(['waiting', 'typing']);
+
+    const probeNonce = extractNonce(writes[0]!.text);
+    feed(`true\r\n__BP_${probeNonce}_0__\r\n`);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const cmdWrite = writes.find((w) => w.text.includes('ls'));
+    expect(cmdWrite).toBeTruthy();
+    const cmdNonce = extractNonce(cmdWrite!.text);
+    feed(`ls\r\n__BP_${cmdNonce}_0__\r\n`);
+    const result = await promise;
+    expect(result.status).toBe('completed');
+  }, 4_000);
 
   it('times out when the command produces no sentinel', async () => {
     const h = makeSession();
