@@ -12,7 +12,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "lint": "pnpm -r lint",
+    "lint": "pnpm -r lint && eslint mocks",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "icons": "node scripts/gen-icons.mjs",
