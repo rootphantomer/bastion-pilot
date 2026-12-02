@@ -58,7 +58,8 @@ Claude Code / Codex            Side panel
   detection and timeouts back it up for interactive situations.
 - **Optional human-like pacing.** The extension settings can add a fixed wait after approval and
   before every `send_command` is typed (including the first), with a live countdown in the side
-  panel and on the terminal page. `send_key` and read-only tools are unaffected.
+  panel and on the terminal page. Commands are consumed one at a time in approval order (FIFO);
+  `send_key`, read-only tools and internal file-transfer staging commands are exempt.
 - **Products are abstracted into thin profiles.** WebSocket transport is universal; framing
   (raw / JSON / base64 / Guacamole) and DOM hints live in declarative site profiles. JumpServer and
   Anheng Mingyu V2.0 ship built in; anything xterm.js-based works with the generic profile.

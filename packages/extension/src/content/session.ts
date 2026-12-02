@@ -22,6 +22,8 @@ export interface ExecuteOptions {
   waitMs?: number;
   quietMs?: number;
   attachSentinel?: boolean;
+  /** Apply the human-typing wait (default true). Internal calls disable it. */
+  pacing?: boolean;
 }
 
 export interface SessionOptions {
@@ -93,6 +95,9 @@ export class TerminalSession {
   private readonly cleanOutput: boolean;
   private humanTypingDelayMs = 0;
   private readonly onPacing?: (event: PacingEvent) => void;
+  /** Commands execute one at a time, in the order they were requested. */
+  private queueTail: Promise<void> = Promise.resolve();
+  private queuedCount = 0;
 
   constructor(
     readonly socketId: string,
@@ -108,7 +113,10 @@ export class TerminalSession {
     this.hiddenSentinel = opts.hiddenSentinel === true;
     this.cleanOutput = opts.cleanOutput === true;
     this.onPacing = opts.onPacing;
-    this.setHumanTyping(opts.humanTyping === true, opts.humanTypingDelayMs ?? 30_000);
+    this.setHumanTyping(
+      opts.humanTyping === true,
+      opts.humanTypingDelayMs ?? 30_000
+    );
     this.info = {
       sessionId: this.sessionId,
       title,
@@ -168,19 +176,20 @@ export class TerminalSession {
     this.humanTypingDelayMs = enabled === true ? Math.max(0, Math.floor(delayMs)) : 0;
   }
 
-  private async paceCommandTyping(): Promise<void> {
+  private async paceCommandTyping(enabled: boolean): Promise<void> {
     const delay = this.humanTypingDelayMs;
-    if (delay <= 0) return;
+    if (!enabled || delay <= 0) return;
     this.onPacing?.({
       status: 'waiting',
       endsAt: Date.now() + delay,
       totalMs: delay,
+      queuedBehind: Math.max(0, this.queuedCount - 1),
     });
     await sleep(delay);
   }
 
-  private markTyping() {
-    if (this.humanTypingDelayMs > 0) this.onPacing?.({ status: 'typing' });
+  private markTyping(enabled: boolean) {
+    if (enabled && this.humanTypingDelayMs > 0) this.onPacing?.({ status: 'typing' });
   }
 
   private checkWaiters() {
@@ -257,18 +266,42 @@ export class TerminalSession {
    *
    * With human typing enabled, every user command waits a fixed interval before
    * it is typed, including the first one, and the bracketed-paste probe happens
-   * after that wait so the terminal stays quiet until typing begins.
+   * after that wait so the terminal stays quiet until typing begins. Internal
+   * callers (file-transfer staging) pass `pacing: false` to skip the wait.
    */
   async executeCommand(command: string, opts: ExecuteOptions = {}): Promise<CommandResult> {
+    const ahead = this.queuedCount;
+    this.queuedCount++;
+    const pacing = opts.pacing !== false;
+    if (ahead > 0 && pacing && this.humanTypingDelayMs > 0) {
+      this.onPacing?.({ status: 'queued', ahead });
+    }
+    const run = this.queueTail.then(() => this.runCommand(command, opts));
+    this.queueTail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    try {
+      return await run;
+    } finally {
+      this.queuedCount--;
+      if (this.queuedCount === 0 && this.humanTypingDelayMs > 0) {
+        this.onPacing?.({ status: 'idle' });
+      }
+    }
+  }
+
+  private async runCommand(command: string, opts: ExecuteOptions): Promise<CommandResult> {
     const waitMs = opts.waitMs ?? 10_000;
     const quietMs = opts.quietMs ?? 800;
     const attachSentinel = opts.attachSentinel !== false;
+    const pacing = opts.pacing !== false;
 
     if (!attachSentinel) {
-      await this.paceCommandTyping();
+      await this.paceCommandTyping(pacing);
       const cursorBefore = this.ring.endCursor;
       const sentAt = Date.now();
-      this.markTyping();
+      this.markTyping(pacing);
       this.typeText(`${command}\r`);
       const status = await this.waitQuietOrTimeout(sentAt, waitMs, quietMs);
       return this.buildResult(cursorBefore, status, null, command);
@@ -276,8 +309,8 @@ export class TerminalSession {
 
     // Wait before the probe too: the probe types `true` into the terminal, and
     // nothing should appear there until the human-typing delay has elapsed.
-    await this.paceCommandTyping();
-    this.markTyping();
+    await this.paceCommandTyping(pacing);
+    this.markTyping(pacing);
 
     if (this.bracketedPaste === null) {
       this.bracketedPaste = await this.probeBracketedPaste(Math.max(800, Math.min(waitMs, 3_000)));

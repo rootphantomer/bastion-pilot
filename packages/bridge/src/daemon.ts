@@ -282,7 +282,10 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
         const data = await routeToExtension(
           sid,
           ToolName.SendCommand,
-          { command, waitMs: opts?.waitMs },
+          // `internal` is dropped by SendCommandParams validation for client
+          // calls, so it only marks the daemon's own transfer staging commands
+          // (they skip the human-typing wait).
+          { command, waitMs: opts?.waitMs, internal: true },
           'agent'
         );
         return data as CommandResultLike;
