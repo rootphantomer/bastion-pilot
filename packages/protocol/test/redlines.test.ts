@@ -106,4 +106,15 @@ describe('ops redlines', () => {
     expect(warning?.details[0]).toContain('禁止关机重启');
     expect(toRedlineWarning([])).toBeUndefined();
   });
+
+  it('stays linear on hostile quoting and comment markers', () => {
+    const escapedAmp = '\\&'.repeat(2000);
+    expect(ids('send_command', { command: `rm -rf '${escapedAmp}'` })).toContain(
+      'destructive-rm-rf'
+    );
+    expect(ids('send_command', { command: `echo "${'\\!'.repeat(2000)}" > out` })).toContain(
+      'in-place-edit'
+    );
+    expect(ids('send_command', { command: `ls -la /tmp #${'#'.repeat(2000)}` })).toEqual([]);
+  });
 });

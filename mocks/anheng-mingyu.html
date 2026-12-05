@@ -646,7 +646,7 @@
 
       function paintWatermark() {
         var box = document.getElementById('watermark');
-        var stamp = 'admin ' + new Date().toISOString().slice(0, 10).replace(/-/g, '-');
+        var stamp = 'admin ' + new Date().toISOString().slice(0, 10);
         var html = '';
         for (var row = 0; row < 9; row++) {
           for (var col = 0; col < 5; col++) {

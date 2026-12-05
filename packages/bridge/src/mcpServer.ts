@@ -112,6 +112,15 @@ export async function runMcpServer(): Promise<void> {
   });
 }
 
+/** Parse the Bearer credential without regex backtracking on long headers. */
+export function bearerToken(header: string): string | undefined {
+  const scheme = header.slice(0, 6).toLowerCase();
+  const separator = header[6];
+  if (scheme !== 'bearer' || (separator !== ' ' && separator !== '\t')) return undefined;
+  const token = header.slice(7).trim();
+  return token || undefined;
+}
+
 /**
  * `bastion-pilot mcp-http`: Streamable HTTP MCP entry for MCP clients that
  * cannot spawn a local stdio subprocess (e.g. desktop office clients that only
@@ -133,8 +142,7 @@ export async function runMcpHttpServer(options: { port?: number } = {}): Promise
   // Bearer-token gate: reuse the daemon pairing token. No token, no tools.
   app.use('/mcp', (req, res, next) => {
     const header = req.headers.authorization ?? '';
-    const match = /^Bearer\s+(.+)$/i.exec(header);
-    const token = match?.[1]?.trim();
+    const token = bearerToken(header);
     if (!token || token !== config.security.token) {
       res.status(401).json({
         jsonrpc: '2.0',
