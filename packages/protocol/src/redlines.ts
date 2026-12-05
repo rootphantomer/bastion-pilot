@@ -126,11 +126,69 @@ function stripQuotes(value: string): string {
   return match ? match[2]! : value;
 }
 
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
+
+/** Quote position that closes the span, honouring regex-style escape fallbacks; -1 if none. */
+function closingQuote(value: string, start: number): number {
+  const quote = value[start]!;
+  let fallback = -1;
+  for (let i = start + 1; i < value.length; i++) {
+    if (value[i] !== '\\') {
+      if (value[i] === quote) return i;
+      continue;
+    }
+    const next = value[i + 1];
+    if (next !== undefined && !LINE_TERMINATOR.test(next)) {
+      // `\\.` is preferred, but the regex falls back to a bare backslash when
+      // escaping that quote would leave the span unterminated.
+      if (next === quote) fallback = i + 1;
+      i++;
+    }
+  }
+  return fallback;
+}
+
+/** Single-pass tokenizer; no nested quantifiers for hostile input to backtrack into. */
 function tokenize(segment: string): string[] {
-  const withoutComment = segment.replace(/#.*$/, '');
-  return (withoutComment.match(/(?:[^\s"'\\]|\\.|\"(?:\\.|[^"])*\"|'(?:\\.|[^'])*')+/g) ?? []).map(
-    (token) => stripQuotes(token).replace(/\\(.)/g, '$1')
-  );
+  const hash = segment.indexOf('#');
+  const withoutComment = hash === -1 ? segment : segment.slice(0, hash);
+  const raw: string[] = [];
+  let token = '';
+  const flush = () => {
+    if (token) raw.push(token);
+    token = '';
+  };
+  for (let i = 0; i < withoutComment.length;) {
+    const ch = withoutComment[i]!;
+    if (/\s/.test(ch)) {
+      flush();
+      i++;
+    } else if (
+      ch === '\\' &&
+      i + 1 < withoutComment.length &&
+      !LINE_TERMINATOR.test(withoutComment[i + 1]!)
+    ) {
+      token += ch + withoutComment[i + 1];
+      i += 2;
+    } else if (ch === '\\') {
+      flush();
+      i++;
+    } else if (ch === '"' || ch === "'") {
+      const end = closingQuote(withoutComment, i);
+      if (end === -1) {
+        flush();
+        i++;
+      } else {
+        token += withoutComment.slice(i, end + 1);
+        i = end + 1;
+      }
+    } else {
+      token += ch;
+      i++;
+    }
+  }
+  flush();
+  return raw.map((value) => stripQuotes(value).replace(/\\(.)/g, '$1'));
 }
 
 function analyzeCommand(command: string) {
@@ -155,9 +213,25 @@ function analyzeCommand(command: string) {
   return { segments, executables, args };
 }
 
-/** Detect stdout overwrite while ignoring fd redirects, `>&`, `>>`, and quotes. */
+/** Replace quoted spans with empty quotes, leaving fd redirects and unquoted text intact. */
 function hasOverwriteRedirect(command: string): boolean {
-  const unquoted = command.replace(/'(?:\\.|[^'])*'|"(?:\\.|[^"])*"/g, '""');
+  let unquoted = '';
+  for (let i = 0; i < command.length;) {
+    const ch = command[i]!;
+    if (ch !== '"' && ch !== "'") {
+      unquoted += ch;
+      i++;
+      continue;
+    }
+    const end = closingQuote(command, i);
+    if (end === -1) {
+      unquoted += ch;
+      i++;
+    } else {
+      unquoted += '""';
+      i = end + 1;
+    }
+  }
   const pattern = /(?<![\d>])>(?!>|&)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(unquoted))) {
