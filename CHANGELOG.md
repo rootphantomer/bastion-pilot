@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2-no-remote-ai] - 2026-12-05
+
+### 修复
+
+- 将 `cross-spawn` 提升至 7.1.1、`minimatch` 提升至 11.0.10、`glob` 提升至 14.0.6，关闭发布后重新扫描发现的 Dependabot 告警。
+
 ## [0.4.1-no-remote-ai] - 2026-12-05
 
 ### 修复
