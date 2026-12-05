@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1-no-remote-ai] - 2026-12-05
+
+### 修复
+
+- 消除 CodeQL 告警：终端输出截断、命令分词与引号处理改为线性扫描，MCP HTTP 的 Bearer 令牌解析改用字符串处理，移除 mock 中的无效替换；新增对抗性输入回归测试。
+- 升级 `ws` 至 8.23.1、`cross-spawn` 至 7.1.0，关闭 Dependabot 报告的高危与严重漏洞。
+
 ## [0.4.0-no-remote-ai] - 2026-12-02
 
 ### 新增
