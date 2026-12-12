@@ -1,6 +1,6 @@
 # BastionPilot
 
-[![CI](https://github.com/yueseqaz/bastion-pilot/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
+[![CI](https://github.com/rootphantomer/bastion-pilot/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
 [English](./README.md)
 
 **把 AI Agent 带进堡垒机 Web 终端。**
