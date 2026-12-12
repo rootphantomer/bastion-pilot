@@ -1,6 +1,6 @@
 # BastionPilot
 
-[![CI](https://github.com/yueseqaz/bastion-pilot/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
+[![CI](https://github.com/rootphantomer/bastion-pilot/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
 [中文文档](./README.zh-CN.md)
 
 **Bring AI agents to bastion-host web terminals.**
