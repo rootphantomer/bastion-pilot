@@ -245,6 +245,12 @@ profiles            适配更多堡垒机产品的说明
 - [ ] 非 xterm 终端的视觉兜底（Guacamole 类 canvas 流）
 - [ ] 单个浏览器 frame 内的多终端
 
+## Contributors
+
+感谢所有贡献者：
+
+- [@yueseqaz](https://github.com/yueseqaz)
+
 ## 许可证
 
 [MIT](./LICENSE)

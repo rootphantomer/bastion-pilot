@@ -250,6 +250,12 @@ with your company's policies** — including whether terminal output may be sent
 - [ ] Vision fallback for non-xterm terminals (Guacamole-style canvas streaming)
 - [ ] Multiple terminals inside a single browser frame
 
+## Contributors
+
+Thanks to everyone who has contributed:
+
+- [@yueseqaz](https://github.com/yueseqaz)
+
 ## License
 
 [MIT](./LICENSE)
