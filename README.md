@@ -38,31 +38,36 @@ Claude Code / Codex            Side panel
 
 ## How it works
 
-- **The extension is the only owner of terminal I/O.** A main-world script injected at
-  `document_start` patches `window.WebSocket`, tees every downstream frame (the PTY stream) and
-  can type into the terminal on request. Whatever the bastion product renders — xterm.js on
-  canvas, WebGL, anything — the raw stream is captured before it is drawn.
-- **Everything else connects to it.** Claude Code / Codex and other MCP clients talk to the
-  daemon's MCP server. The side panel is an approval, current-terminal approval-history and
-  read-only shared-context monitor: it has no chat input. The extension never configures or calls
-  a remote AI provider. Both paths funnel through the same tool executor, approval policy and
-  audit log.
-- **Output is made LLM-ready.** PTY bytes are decoded (UTF-8, chunk-safe), ANSI/OSC escape
-  sequences are stripped, `\r`/`\b` overwrite semantics are applied (progress bars collapse into
-  their final line), and oversized output is written to a local file whose path is returned to the
-  agent — Claude Code can then read the full file with its own tools.
-- **Command completion is detected reliably.** After typing a command, BastionPilot appends a
-  sentinel that carries the exit code. By default the marker is visible; enable “命令完成标记不脏屏”
-  in the extension settings to erase the echoed sentinel line and report the code inside an APC
-  string (which terminals consume without drawing). The exit code resolves exactly once; quiet
-  detection and timeouts back it up for interactive situations.
-- **Optional human-like pacing.** The extension settings can add a fixed wait after approval and
-  before every `send_command` is typed (including the first), with a live countdown in the side
-  panel and on the terminal page. Commands are consumed one at a time in approval order (FIFO);
-  `send_key`, read-only tools and internal file-transfer staging commands are exempt.
-- **Products are abstracted into thin profiles.** WebSocket transport is universal; framing
-  (raw / JSON / base64 / Guacamole) and DOM hints live in declarative site profiles. JumpServer and
-  Anheng Mingyu V2.0 ship built in; anything xterm.js-based works with the generic profile.
+**The extension owns terminal I/O.** A main-world script injected at `document_start` patches
+`window.WebSocket`, tees every downstream frame (the PTY stream) and can type into the terminal on
+request. Whatever the bastion product renders — xterm.js on canvas, WebGL, anything — the raw
+stream is captured before it is drawn.
+
+**Every brain reaches it through the bridge.** Claude Code / Codex and other MCP clients talk to
+the daemon's MCP server. The side panel is an approval, current-terminal approval-history and
+read-only shared-context monitor: it has no chat input. The extension never configures or calls a
+remote AI provider. Both paths funnel through the same tool executor, approval policy and audit
+log.
+
+**Output is made LLM-ready.** PTY bytes are decoded (UTF-8, chunk-safe), ANSI/OSC escape sequences
+are stripped, `\r`/`\b` overwrite semantics are applied (progress bars collapse into their final
+line), and oversized output is written to a local file whose path is returned to the agent — Claude
+Code can then read the full file with its own tools.
+
+**Exit codes resolve exactly once.** After typing a command, BastionPilot appends a sentinel that
+carries the exit code. By default the marker is visible; enable “命令完成标记不脏屏” in the extension
+settings to erase the echoed sentinel line and report the code inside an APC string (which
+terminals consume without drawing). Quiet detection and timeouts back it up for interactive
+situations.
+
+**Pacing can look human.** The extension settings can add a fixed wait after approval and before
+every `send_command` is typed (including the first), with a live countdown in the side panel and on
+the terminal page. Commands are consumed one at a time in approval order (FIFO); `send_key`,
+read-only tools and internal file-transfer staging commands are exempt.
+
+**Products reduce to thin profiles.** WebSocket transport is universal; framing (raw / JSON /
+base64 / Guacamole) and DOM hints live in declarative site profiles. JumpServer and Anheng Mingyu
+V2.0 ship built in; anything xterm.js-based works with the generic profile.
 
 ## What you get
 
@@ -79,15 +84,15 @@ per-session transcripts for post-incident review (`bastion-pilot transcripts`).
 
 Safety rails:
 
-- **Approval modes** (`auto` / `confirm` / `readonly` + allowlist), enforced on the bridge for
-  _every_ brain. Default is `confirm`: each mutating command waits for your click (side panel or
-  OS notification).
-- **Local audit log**: one JSONL line per tool call under `~/.bastion-pilot/audit/`.
-- **Read-only tool classification**: `list_sessions`, `read_output`, `wait_output`, `get_screen`
+- **Approval is universal.** Modes `auto` / `confirm` / `readonly` + allowlist are enforced on the
+  bridge for _every_ brain. Default is `confirm`: each mutating command waits for your click (side
+  panel or OS notification).
+- **Every call is logged locally.** One JSONL line per tool call under `~/.bastion-pilot/audit/`.
+- **Read-only stays read-only.** `list_sessions`, `read_output`, `wait_output`, `get_screen`
   never require approval.
-- **Opt-in site access**: the extension only runs on origins you explicitly grant in its options.
-- The bastion's own session recording keeps recording — BastionPilot types like a human, so your
-  compliance story is unchanged.
+- **Sites are opt-in.** The extension only runs on origins you explicitly grant in its options.
+- **Your compliance story is unchanged.** The bastion's own session recording keeps recording —
+  BastionPilot types like a human.
 
 ## Quickstart
 
