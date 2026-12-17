@@ -151,6 +151,25 @@ describe('extension removal smoke', () => {
     expect(worker).toMatch(/kind === 'pacing'/);
   });
 
+  it('offers a skip button for the human-typing countdown in the side panel', () => {
+    const html = readStatic('sidepanel.html');
+    expect(html).toContain('id="pacing-skip"');
+
+    const panel = readSource('sidepanel/main.ts');
+    expect(panel).toContain('pacingSkipBtn');
+    expect(panel).toContain("kind: 'skip-pacing'");
+
+    const worker = readSource('background/service-worker.ts');
+    expect(worker).toContain("case 'skip-pacing'");
+
+    const controller = readSource('content/controller.ts');
+    expect(controller).toContain("kind === 'skip-pacing'");
+
+    const session = readSource('content/session.ts');
+    expect(session).toContain('skipPacing()');
+    expect(session).toContain('pacingWake');
+  });
+
   it('keeps the side panel approval-only with no chat controls', () => {
     const html = readStatic('sidepanel.html');
     expect(html).not.toMatch(

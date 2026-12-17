@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3-no-remote-ai] - 2026-12-07
+
+### 新增
+
+- 模拟人工倒计时期间，侧边栏新增「跳过等待」按钮：点击后立即终止当前命令的输入等待并开始输入，无需等完整倒计时；队列中后续命令仍按各自设定照常等待。
+
 ## [0.4.2-no-remote-ai] - 2026-12-05
 
 ### 修复

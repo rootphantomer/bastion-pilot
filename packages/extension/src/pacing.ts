@@ -7,6 +7,8 @@
 export interface PacingEvent {
   status: 'queued' | 'waiting' | 'typing' | 'idle';
   /** Commands ahead of this one when it entered the queue. */
+  /** Session that owns the countdown, so the panel can route a skip back. */
+  sessionId?: string;
   ahead?: number;
   /** Wait target and length (status "waiting"). */
   endsAt?: number;
