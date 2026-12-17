@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sentinelCommandFor } from '@bastion-pilot/protocol';
 import { TerminalSession, cleanTerminalEcho, type SessionOptions } from '../src/content/session.js';
+import type { PacingEvent } from '../src/pacing.js';
 import { GENERIC_XTERM_PROFILE } from '../src/profiles.js';
 import { keySequence } from '../src/content/keys.js';
 
@@ -399,6 +400,32 @@ describe('TerminalSession', () => {
     // No probe happened: the very first write is the raw keystroke.
     expect(h.writes[0]).toBe('y\r');
     h.feed('done\r\n');
+    await promise;
+  });
+
+  it('skips the human-typing countdown on demand', async () => {
+    const events: PacingEvent[] = [];
+    const h = makeSession(false, false, {
+      humanTyping: true,
+      humanTypingDelayMs: 5_000,
+      onPacing: (event) => events.push(event),
+    });
+    const promise = h.session.executeCommand('pwd', { waitMs: 4_000 });
+    await new Promise((r) => setTimeout(r, 20));
+    const waiting = events.find((event) => event.status === 'waiting');
+    expect(waiting?.sessionId).toBe(h.session.sessionId);
+    expect(h.writes.length).toBe(0);
+
+    expect(h.session.skipPacing()).toBe(true);
+    // Real timers: runCommand resumes on a microtask after wake() and polls
+    // PTY output on sleep(TICK_MS); give both a brief settle wait.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.writes[0]).toBeTruthy();
+    expect(events.some((event) => event.status === 'typing')).toBe(true);
+    expect(h.session.skipPacing()).toBe(false);
+
+    const nonce = extractNonce(h.writes[0] ?? '');
+    h.feed(`/srv\r\n__BP_${nonce}_0__\r\n`);
     await promise;
   });
 });

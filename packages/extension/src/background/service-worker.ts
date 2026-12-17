@@ -427,7 +427,12 @@ chrome.runtime.onConnect.addListener((port) => {
   }
   if (port.name === 'panel') {
     panelPorts.add(port);
-    port.onMessage.addListener((msg: { kind?: string; requestId?: string; approved?: boolean }) => {
+    port.onMessage.addListener((msg: {
+      kind?: string;
+      requestId?: string;
+      approved?: boolean;
+      sessionId?: string;
+    }) => {
       switch (msg.kind) {
         // The panel keeps no history: it never replays shared context, so
         // closing it clears the visible transcript.
@@ -441,6 +446,17 @@ chrome.runtime.onConnect.addListener((port) => {
             });
           }
           break;
+        case 'skip-pacing': {
+          const target = registry.byId(msg.sessionId);
+          if (target) {
+            try {
+              target.port.postMessage({ kind: 'skip-pacing' });
+            } catch {
+              /* ignore */
+            }
+          }
+          break;
+        }
         case 'get-state':
           broadcastState();
           try {

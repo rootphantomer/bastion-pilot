@@ -1,6 +1,6 @@
 import { ToolName, type SessionInfo } from '@bastion-pilot/protocol';
 import { normalizeOrigin, profileById, type SiteProfile } from '../profiles.js';
-import { isPtyLikeBytes } from './pty.js';
+import { isPtyLikeBytes, isRfbHandshake, isVncWebsockifyUrl } from './pty.js';
 import { TerminalSession } from './session.js';
 import { pacingText, type PacingEvent } from '../pacing.js';
 
@@ -21,6 +21,8 @@ interface FrameMessage {
 
 interface SocketObservation {
   url: string;
+  /** Known non-terminal socket (e.g. a VNC/RFB stream); never adopt it. */
+  rejected: boolean;
   binarySeen: boolean;
   stringFrames: number;
   decided: boolean;
@@ -148,8 +150,16 @@ class TabController {
     if (!msg.socketId) return;
     if (msg.kind === 'socket') {
       if (!this.observations.has(msg.socketId)) {
+        const url = msg.url ?? '';
+        let hasNoVncContainer = false;
+        try {
+          hasNoVncContainer = document.querySelector('#noVNC_container') !== null;
+        } catch {
+          /* DOM not ready or cross-origin: rely on the RFB handshake instead */
+        }
         this.observations.set(msg.socketId, {
-          url: msg.url ?? '',
+          url,
+          rejected: hasNoVncContainer && isVncWebsockifyUrl(url),
           binarySeen: false,
           stringFrames: 0,
           decided: false,
@@ -161,6 +171,11 @@ class TabController {
 
     const observation = this.observations.get(msg.socketId);
     if (!observation) return;
+    if (observation.rejected) return;
+    if (!observation.decided && isRfbHandshake(msg.data ?? '')) {
+      observation.rejected = true;
+      return;
+    }
     if (this.session && this.session.socketId === msg.socketId) {
       this.session.feed(msg.data ?? '');
       return;
@@ -359,6 +374,9 @@ class TabController {
         }) => {
           if (msg?.kind === 'tool' && msg.requestId && msg.tool) {
             void this.handleTool(msg.requestId, msg.tool, msg.params ?? {});
+          }
+          if (msg?.kind === 'skip-pacing') {
+            this.session?.skipPacing();
           }
         }
       );

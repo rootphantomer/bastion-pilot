@@ -95,6 +95,8 @@ export class TerminalSession {
   private readonly cleanOutput: boolean;
   private humanTypingDelayMs = 0;
   private readonly onPacing?: (event: PacingEvent) => void;
+  /** Wake the in-flight countdown early; null when nothing is waiting. */
+  private pacingWake: (() => void) | null = null;
   /** Commands execute one at a time, in the order they were requested. */
   private queueTail: Promise<void> = Promise.resolve();
   private queuedCount = 0;
@@ -178,15 +180,34 @@ export class TerminalSession {
     if (!enabled || delay <= 0) return;
     this.onPacing?.({
       status: 'waiting',
+      sessionId: this.sessionId,
       endsAt: Date.now() + delay,
       totalMs: delay,
       queuedBehind: Math.max(0, this.queuedCount - 1),
     });
-    await sleep(delay);
+    await new Promise<void>((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        if (this.pacingWake === wake) this.pacingWake = null;
+        resolve();
+      };
+      const timer = setTimeout(wake, delay);
+      this.pacingWake = wake;
+    });
+  }
+
+  /** Skip the current human-typing countdown so the command is typed now. */
+  skipPacing(): boolean {
+    const wake = this.pacingWake;
+    if (!wake) return false;
+    wake();
+    return true;
   }
 
   private markTyping(enabled: boolean) {
-    if (enabled && this.humanTypingDelayMs > 0) this.onPacing?.({ status: 'typing' });
+    if (enabled && this.humanTypingDelayMs > 0) {
+      this.onPacing?.({ status: 'typing', sessionId: this.sessionId });
+    }
   }
 
   private checkWaiters() {
@@ -283,7 +304,7 @@ export class TerminalSession {
     } finally {
       this.queuedCount--;
       if (this.queuedCount === 0 && this.humanTypingDelayMs > 0) {
-        this.onPacing?.({ status: 'idle' });
+        this.onPacing?.({ status: 'idle', sessionId: this.sessionId });
       }
     }
   }

@@ -59,6 +59,8 @@ const emptyHint = document.querySelector('.empty-hint');
 const activityEl = document.getElementById('activity')!;
 const activityText = document.getElementById('activity-text')!;
 const pacingEl = document.getElementById('pacing')!;
+const pacingTextEl = document.getElementById('pacing-text')!;
+const pacingSkipBtn = document.getElementById('pacing-skip')!;
 
 let agentConnected = false;
 let selectedSessionId = '';
@@ -85,12 +87,23 @@ function removeEmptyHint() {
   emptyHint?.remove();
 }
 
+const shownErrors = new Set<string>();
+
 function addErrorMessage(text: string) {
+  if (shownErrors.has(text)) return;
+  shownErrors.add(text);
   const div = document.createElement('div');
   div.className = 'msg error';
   div.textContent = text;
   transcript.appendChild(div);
   scrollBottom();
+}
+
+function translateDaemonError(message: string): string {
+  if (/invalid token/i.test(message)) {
+    return '配对令牌错误，请在设置中重新填写正确的配对令牌（运行 bastion-pilot init 获取）。';
+  }
+  return message;
 }
 
 function addSharedAgentMessage(role: string, text: string) {
@@ -104,6 +117,7 @@ function addSharedAgentMessage(role: string, text: string) {
 let pacingTimer: ReturnType<typeof setInterval> | null = null;
 let pacingHideTimer: ReturnType<typeof setTimeout> | null = null;
 let pacingVisible = false;
+let pacingSessionId = '';
 
 function clearPacingTimers() {
   if (pacingTimer) clearInterval(pacingTimer);
@@ -115,7 +129,9 @@ function clearPacingTimers() {
 function hidePacing() {
   clearPacingTimers();
   pacingEl.classList.add('hidden');
+  pacingSkipBtn.classList.add('hidden');
   pacingVisible = false;
+  pacingSessionId = '';
 }
 
 /**
@@ -132,9 +148,11 @@ function renderPacing(event: PacingEvent) {
   clearPacingTimers();
   pacingEl.classList.remove('hidden');
   pacingVisible = true;
+  if (event.sessionId) pacingSessionId = event.sessionId;
   const paint = () => {
     const { text, done } = pacingText(event);
-    pacingEl.textContent = text;
+    pacingTextEl.textContent = text;
+    pacingSkipBtn.classList.toggle('hidden', done || event.status !== 'waiting');
     if (!done) return;
     if (pacingTimer) clearInterval(pacingTimer);
     pacingTimer = null;
@@ -202,6 +220,7 @@ function renderApprovals(approvals: StateMessage['approvals']) {
 }
 
 function renderState(state: StateMessage) {
+  if (state.connected) shownErrors.clear();
   agentConnected = state.agentConnected;
   statusDot.className = `dot ${state.connected ? 'dot-on' : 'dot-off'}`;
   statusDot.title = state.connected ? '本地服务已连接' : '本地服务未连接';
@@ -260,9 +279,11 @@ function handleChatEvent(message: ChatEventMessage['message']) {
       }
       break;
     }
-    case 'error':
-      addErrorMessage(String((payload as { message?: string }).message ?? '未知错误'));
+    case 'error': {
+      const raw = 'message' in payload ? payload.message : undefined;
+      addErrorMessage(translateDaemonError(String(raw ?? '未知错误')));
       break;
+    }
     default:
       break;
   }
@@ -290,4 +311,9 @@ document.getElementById('open-options')!.addEventListener('click', () => {
 document.getElementById('empty-options-link')?.addEventListener('click', (ev) => {
   ev.preventDefault();
   chrome.runtime.openOptionsPage();
+});
+
+pacingSkipBtn.addEventListener('click', () => {
+  pacingSkipBtn.classList.add('hidden');
+  postToBackground({ kind: 'skip-pacing', sessionId: pacingSessionId });
 });
