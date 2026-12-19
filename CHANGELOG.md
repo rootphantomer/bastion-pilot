@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.4-no-remote-ai] - 2026-12-19
+
+### 修复
+
+- 将 Vite 依赖提升至 7.3.8，关闭 GHSA-p4f5-76q4-ffq7 / CVE-2026-140097（开发服务器远程代码执行）严重漏洞。
+- 本次仅更新依赖，无功能变更。
+
 ## [0.4.3-no-remote-ai] - 2026-12-07
 
 ### 新增
