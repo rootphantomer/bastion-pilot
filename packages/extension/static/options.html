@@ -19,8 +19,8 @@
       <section>
         <h2><span>01</span> 本地服务</h2>
         <p class="hint">
-          在本机运行 <code>bastion-pilot daemon</code>，再粘贴
-          <code>bastion-pilot init</code> 输出的配对令牌。
+          在本机运行 <code>bastion-pilot init</code> 和 <code>bastion-pilot daemon</code>；
+          插件会自动向本地 daemon 取配对令牌，也可以手动填写。
         </p>
         <label>
           服务地址
@@ -28,9 +28,10 @@
         </label>
         <label>
           配对令牌
-          <input id="token" type="password" placeholder="粘贴 bastion-pilot init 输出的令牌" />
+          <input id="token" type="password" placeholder="自动配对，或手动粘贴令牌" />
         </label>
         <div class="row">
+          <button id="pair-btn">自动配对</button>
           <button id="save-btn" class="primary">保存连接</button>
           <button id="test-btn">测试连接</button>
           <span id="test-result" class="result"></span>

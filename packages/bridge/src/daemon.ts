@@ -540,6 +540,36 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
 
   const server = http.createServer((req, res) => {
     const url = req.url ?? '/';
+    if (url === '/pair' || url === '/pair/') {
+      const origin = req.headers.origin;
+      const host = req.headers.host ?? '';
+      const originOk =
+        origin === undefined ||
+        origin === 'null' ||
+        /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
+      if (
+        req.method !== 'GET' ||
+        req.headers['x-bastion-pilot-pair'] !== '1' ||
+        !originOk ||
+        (host !== `127.0.0.1:${actualPort}` && host !== `localhost:${actualPort}`)
+      ) {
+        res.writeHead(403, { 'content-type': 'text/plain' });
+        res.end('forbidden');
+        return;
+      }
+      // A web page cannot send the custom header without a successful CORS
+      // preflight, and OPTIONS is rejected above. Extension service workers
+      // may omit Origin entirely, so it is optional here. /health exposes no token.
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        vary: 'Origin',
+        'cache-control': 'no-store',
+      };
+      if (origin !== undefined) headers['access-control-allow-origin'] = origin;
+      res.writeHead(200, headers);
+      res.end(JSON.stringify({ token: config.security.token, version: VERSION }));
+      return;
+    }
     if (url === '/health' || url === '/health/') {
       const body = JSON.stringify({
         ok: true,

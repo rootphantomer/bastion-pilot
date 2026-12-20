@@ -126,8 +126,9 @@ Chrome / Edge (Chromium ≥ 116):
    Releases / CI artifacts and unzip it).
 2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, select
    `packages/extension/dist`.
-3. Open the BastionPilot side panel (click the toolbar icon) → **⚙ Settings** → paste the daemon
-   URL and pairing token → **Save** → **Test connection**.
+3. Open the BastionPilot side panel (click the toolbar icon) → **⚙ Settings** → keep the daemon
+   URL (`ws://127.0.0.1:8765`) and click **Auto-pair**; the token is fetched from the local daemon.
+   Manual entry still works — paste the token and click **Save** → **Test connection**.
 4. Under **Bastion sites**, grant access to your bastion origin, e.g.
    `https://bastion.example.com`.
 
@@ -207,7 +208,7 @@ and the optional human-like command delay. The extension stores no remote AI pro
 
 | Symptom                                    | Fix                                                                                                                              |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `doctor` says extension not connected      | Is the daemon running? Token pasted in the options page? Click the toolbar icon to wake the service worker.                      |
+| `doctor` says extension not connected      | Is the daemon running and `init` done? Click **Auto-pair** in options (or paste the token manually), then click the toolbar icon to wake the service worker. |
 | Tool calls fail with "no terminal session" | Open the bastion terminal tab _after_ granting the site (or reload it). Check the origin was granted in options.                 |
 | Garbled output                             | Your product frames the PTY as JSON/base64 — duplicate a profile and set `framer.type`, then select it in the options page.      |
 | Agent types but nothing happens            | Some products intercept keystrokes client-side; try `inputMode: "dom"` in a custom profile.                                      |

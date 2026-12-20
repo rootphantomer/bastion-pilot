@@ -5,6 +5,7 @@ import {
   type DaemonMessage,
   type SessionInfo,
 } from '@bastion-pilot/protocol';
+import { pairUrlFromDaemonUrl } from '../pairing.js';
 
 /**
  * Service worker: the extension's single WebSocket client to the daemon.
@@ -67,6 +68,7 @@ class DaemonConnection {
   private retryMs = 1_000;
   private stopped = false;
   private settings: Settings | null = null;
+  private pairing: Promise<string | null> | null = null;
 
   constructor(
     private readonly onMessage: (msg: DaemonMessage) => void,
@@ -119,9 +121,19 @@ class DaemonConnection {
   private dial() {
     if (this.stopped) return;
     const settings = this.settings;
-    if (!settings || !settings.token) {
-      // Not paired yet; retry quietly.
-      setTimeout(() => this.dial(), 5_000);
+    if (!settings) return;
+    if (!settings.token) {
+      // Fetch the token from the local daemon instead of asking the user to paste it.
+      void this.autoPair().then((token) => {
+        if (this.stopped || this.settings !== settings) return;
+        if (!token) {
+          setTimeout(() => this.dial(), 5_000);
+          return;
+        }
+        settings.token = token;
+        void chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
+        this.dial();
+      });
       return;
     }
     let settled = false;
@@ -163,6 +175,28 @@ class DaemonConnection {
     };
     ws.onerror = () => fail();
     ws.onclose = () => fail();
+  }
+
+  private autoPair(): Promise<string | null> {
+    if (this.pairing) return this.pairing;
+    const pairUrl = pairUrlFromDaemonUrl(this.settings?.daemonUrl ?? DEFAULTS.daemonUrl);
+    if (!pairUrl) return Promise.resolve(null);
+    this.pairing = (async () => {
+      try {
+        const res = await fetch(pairUrl, {
+          cache: 'no-store',
+          headers: { 'x-bastion-pilot-pair': '1' },
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { token?: unknown };
+        return typeof data.token === 'string' && data.token.length > 0 ? data.token : null;
+      } catch {
+        return null;
+      } finally {
+        this.pairing = null;
+      }
+    })();
+    return this.pairing;
   }
 }
 
