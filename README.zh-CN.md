@@ -112,8 +112,9 @@ Chrome / Edge（Chromium ≥ 116）：
    载 zip 解压）。
 2. 打开 `chrome://extensions`，开启**开发者模式**，点**加载已解压的扩展程序**，选择
    `packages/extension/dist`。
-3. 点工具栏图标打开 BastionPilot 侧边栏 → **⚙ 设置** → 填 daemon URL 和配对 token →
-   **Save** → **Test connection**。
+3. 点工具栏图标打开 BastionPilot 侧边栏 → **⚙ 设置** → 保持 daemon URL
+   （`ws://127.0.0.1:8765`），点 **自动配对**；插件会从本地 daemon 取 token，无需手填。
+   也可以手动填 token → **Save** → **Test connection**。
 4. 在 **Bastion sites** 里授权你的堡垒机 origin，例如 `https://bastion.example.com`。
 
 ### 3. 接上大脑
@@ -200,7 +201,7 @@ Claude Code / Codex 自己的客户端里对话，并配好 `bastion-pilot mcp`�
 
 | 现象                             | 处理                                                                                              |
 | -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `doctor` 显示 extension 未连接   | daemon 在跑吗？token 填了吗？点一下工具栏图标唤醒 service worker。                                |
+| `doctor` 显示 extension 未连接   | daemon 在跑、`init` 执行过吗？在选项页点 **自动配对**（或手填 token），再点工具栏图标唤醒 service worker。 |
 | 工具调用报 "no terminal session" | 授权站点**之后**再打开（或刷新）堡垒机终端标签页；确认 options 里授权过该 origin。                |
 | 输出乱码                         | 你的产品用 JSON/base64 分帧 PTY——复制一个 profile 改 `framer.type`，然后在选项页选用。            |
 | Agent 打字但没反应               | 有些产品在客户端拦截按键；在自定义 profile 里改 `inputMode: "dom"`。                              |

@@ -392,6 +392,48 @@ describe('daemon e2e', () => {
     expect(JSON.parse(text).sessionCount).toBe(1);
   });
 
+  it('pairs a browser extension with the local daemon without a pasted token', async () => {
+    const { daemon } = await boot('auto');
+    const headers = {
+      origin: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop',
+      'x-bastion-pilot-pair': '1',
+    };
+    const res = await fetch(`http://127.0.0.1:${daemon.port}/pair`, { headers });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe(headers.origin);
+    expect(await res.json()).toMatchObject({ token: TOKEN });
+  });
+
+  it('pairs even when the extension service worker sends no Origin header', async () => {
+    const { daemon } = await boot('auto');
+    const res = await fetch(`http://127.0.0.1:${daemon.port}/pair`, {
+      headers: { 'x-bastion-pilot-pair': '1' },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ token: TOKEN });
+  });
+
+  it('refuses pairing from web pages and without the pairing header', async () => {
+    const { daemon } = await boot('auto');
+    const url = `http://127.0.0.1:${daemon.port}/pair`;
+    const pairHeader = { 'x-bastion-pilot-pair': '1' };
+    const web = await fetch(url, { headers: { origin: 'https://evil.example' } });
+    expect(web.status).toBe(403);
+    const noHeader = await fetch(url);
+    expect(noHeader.status).toBe(403);
+    const webWithHeader = await fetch(url, {
+      headers: { ...pairHeader, origin: 'https://evil.example' },
+    });
+    expect(webWithHeader.status).toBe(403);
+    const preflight = await fetch(url, {
+      method: 'OPTIONS',
+      headers: { ...pairHeader, origin: 'https://evil.example' },
+    });
+    expect(preflight.status).toBe(403);
+    const post = await fetch(url, { method: 'POST', headers: pairHeader });
+    expect(post.status).toBe(403);
+  });
+
   it('reconnects after a daemon restart and keeps serving tool calls', async () => {
     const home = makeHome('auto');
     const port = 30_000 + Math.floor(Math.random() * 20_000);

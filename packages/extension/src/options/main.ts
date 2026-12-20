@@ -1,3 +1,5 @@
+import { pairUrlFromDaemonUrl } from '../pairing.js';
+
 /**
  * Options page: daemon pairing and per-site grants. Access is strictly
  * opt-in — the extension only runs on origins listed here.
@@ -34,6 +36,7 @@ const DEFAULTS: Settings = {
 
 const urlInput = document.getElementById('daemon-url') as HTMLInputElement;
 const tokenInput = document.getElementById('token') as HTMLInputElement;
+const pairBtn = document.getElementById('pair-btn') as HTMLButtonElement;
 const saveBtn = document.getElementById('save-btn') as HTMLButtonElement;
 const testBtn = document.getElementById('test-btn') as HTMLButtonElement;
 const testResult = document.getElementById('test-result') as HTMLElement;
@@ -80,6 +83,31 @@ function setTestResult(text: string, cls: 'ok' | 'err' | '') {
 }
 
 saveBtn.addEventListener('click', () => void save());
+
+pairBtn.addEventListener('click', async () => {
+  setTestResult('正在与本地 daemon 配对…', '');
+  pairBtn.disabled = true;
+  try {
+    const pairUrl = pairUrlFromDaemonUrl(urlInput.value.trim() || DEFAULTS.daemonUrl);
+    if (!pairUrl) throw new Error('daemon URL 无效');
+    const res = await fetch(pairUrl, {
+      cache: 'no-store',
+      headers: { 'x-bastion-pilot-pair': '1' },
+    });
+    if (!res.ok) throw new Error(`daemon 返回 ${res.status}`);
+    const data = (await res.json()) as { token?: unknown };
+    if (typeof data.token !== 'string' || !data.token) throw new Error('响应缺少 token');
+    tokenInput.value = data.token;
+    setTestResult('已获取配对令牌，点击“保存连接”生效。', 'ok');
+  } catch (err) {
+    setTestResult(
+      `自动配对失败：${err instanceof Error ? err.message : String(err)}。请确认 daemon 已启动，或手动填写令牌。`,
+      'err'
+    );
+  } finally {
+    pairBtn.disabled = false;
+  }
+});
 
 hiddenSentinelInput.addEventListener('change', () => {
   settings.hiddenSentinel = hiddenSentinelInput.checked;
