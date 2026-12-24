@@ -106,6 +106,28 @@ describe('extension removal smoke', () => {
     expect(source).not.toContain('apiKey');
   });
 
+  it('selects agent mode via a dropdown and hides approval-only sections in manual mode', () => {
+    const html = readStatic('options.html');
+    expect(html).toMatch(
+      /<select id="agent-mode">[\s\S]*value="approval"[\s\S]*value="manual"[\s\S]*<\/select>/
+    );
+    expect(html).not.toContain('id="agent-mode-approval"');
+    expect(html).not.toContain('id="agent-mode-manual"');
+    expect(html).toContain('id="terminal-behavior-section"');
+    expect(html).toContain('id="approval-settings-section"');
+    expect(html.indexOf('id="agent-mode-section"')).toBeLessThan(
+      html.indexOf('id="terminal-behavior-section"')
+    );
+    expect(html.indexOf('id="terminal-behavior-section"')).toBeLessThan(
+      html.indexOf('id="approval-settings-section"')
+    );
+
+    const options = readSource('options/main.ts');
+    expect(options).toContain("getElementById('agent-mode')");
+    expect(options).toContain("terminalBehaviorSection.classList.toggle('hidden'");
+    expect(options).toContain("approvalSettingsSection.classList.toggle('hidden'");
+  });
+
   it('exposes the hidden-sentinel switch on the options page', () => {
     const html = readStatic('options.html');
     expect(html).toContain('id="hidden-sentinel"');
