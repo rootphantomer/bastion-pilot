@@ -6,11 +6,15 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+*.tgz
 
 # Extension packaging
 *.zip
+*.crx
+*.pem
 
 # Environment / secrets
+.bastion-pilot/
 .env
 .env.*
 *.local
