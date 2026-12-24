@@ -92,12 +92,35 @@ describe('config', () => {
 
   it('merges user overrides over defaults', () => {
     const dir = tmpDir();
-    saveConfig({ ...defaultConfig(), server: { port: 9999 }, activeProviderId: 'local' }, dir);
+    saveConfig(
+      { ...defaultConfig(), server: { port: 9999 }, output: { maxInlineChars: 4096 } },
+      dir
+    );
     const { config, created } = loadConfig(dir);
     expect(created).toBe(false);
     expect(config.server.port).toBe(9999);
-    expect(config.activeProviderId).toBe('local');
+    expect(config.output.maxInlineChars).toBe(4096);
     expect(config.approval.mode).toBe('confirm');
+  });
+
+  it('ignores legacy built-in provider and agent fields from old config.json', () => {
+    const dir = tmpDir();
+    fs.writeFileSync(
+      path.join(dir, 'config.json'),
+      JSON.stringify({
+        server: { port: 9876 },
+        providers: [
+          { id: 'old', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: 'sk-old', model: 'qwen' },
+        ],
+        activeProviderId: 'old',
+        agent: { maxIterations: 5 },
+      })
+    );
+    const { config } = loadConfig(dir);
+    expect(config.server.port).toBe(9876);
+    expect('providers' in config).toBe(false);
+    expect('activeProviderId' in config).toBe(false);
+    expect('agent' in config).toBe(false);
   });
 
   it('rejects invalid config files with a clear error', () => {

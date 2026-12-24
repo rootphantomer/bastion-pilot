@@ -14,10 +14,23 @@ export const ToolName = {
   DownloadFile: 'download_file',
   GetSharedContext: 'get_shared_context',
   AppendSharedContext: 'append_shared_context',
+  GetConfig: 'get_config',
 } as const;
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
 
 export const TOOL_NAMES: ToolName[] = Object.values(ToolName);
+
+/**
+ * Agent execution mode chosen by the user in the extension Options page.
+ * - approval (default): original behavior — send_command and other write tools run with approval;
+ *   suggest_command is disabled.
+ * - manual: the human types commands by hand — suggest_command plus read/shared-context tools are
+ *   enabled, while send_command / send_key / upload_file / download_file are disabled.
+ */
+export type AgentMode = 'approval' | 'manual';
+export const AGENT_MODES: readonly AgentMode[] = ['approval', 'manual'];
+export const DEFAULT_AGENT_MODE: AgentMode = 'approval';
+export const AgentModeSchema = z.enum(['approval', 'manual']);
 
 const sessionId = z.string().min(1).describe('Terminal session id, as returned by list_sessions.');
 
@@ -37,6 +50,8 @@ const approvalPurpose = z
 /* ------------------------------------------------------------------ */
 
 export const ListSessionsParams = z.object({});
+
+export const GetConfigParams = z.object({});
 
 export const SendCommandParams = z.object({
   sessionId,
@@ -260,6 +275,15 @@ export const ListSessionsResult = z.object({
   sessions: z.array(SessionInfoSchema),
 });
 
+export const GetConfigResult = z.object({
+  mode: AgentModeSchema.describe('Active agent mode chosen in the BastionPilot extension options page.'),
+  approval: z.object({
+    mode: z.enum(['auto', 'confirm', 'readonly']),
+    requireUserApproval: z.boolean(),
+  }),
+  tools: z.array(z.string()).describe('Tool names callable in the current agent mode.'),
+});
+
 export const SendCommandResult = z.object({
   status: z
     .enum(['completed', 'quiet', 'timeout'])
@@ -373,7 +397,8 @@ export const TOOLS: ToolDescriptor[] = [
     name: ToolName.SuggestCommand,
     title: 'Suggest a command for the user to type manually',
     description:
-      'Manual-guided mode: show ONE suggested command on a floating card in the bastion terminal page ' +
+      'Manual mode only (disabled in approval mode — check get_config if unsure). ' +
+      'Show ONE suggested command on a floating card in the bastion terminal page ' +
       'and wait for the HUMAN to type and execute it themselves. BastionPilot never writes to the ' +
       'terminal socket or DOM, so this needs NO approval prompt and works even when the side panel is closed. ' +
       'It resolves after the user clicks "已执行完，读取结果" on the card and returns the terminal output ' +
@@ -473,7 +498,47 @@ export const TOOLS: ToolDescriptor[] = [
       'Use for the task plan, findings and final summary, not secrets or unverified current server state.',
     shape: AppendSharedContextParams.shape,
   },
+  {
+    name: ToolName.GetConfig,
+    title: 'Read active agent mode and available tools',
+    description:
+      'Read the BastionPilot agent mode ("approval" or "manual") selected in the extension Options page, ' +
+      'the local approval policy summary, and the exact list of tool names callable in the current mode. ' +
+      'Available in BOTH modes and works without any terminal tab. Call this when a session starts, ' +
+      'when the user says they switched modes, or before choosing between send_command and suggest_command.',
+    shape: GetConfigParams.shape,
+  },
 ];
+
+const SHARED_MODE_TOOLS: ReadonlySet<ToolName> = new Set([
+  ToolName.ListSessions,
+  ToolName.ReadOutput,
+  ToolName.WaitOutput,
+  ToolName.GetScreen,
+  ToolName.GetSharedContext,
+  ToolName.AppendSharedContext,
+  ToolName.GetConfig,
+]);
+
+const APPROVAL_ONLY_TOOLS: ReadonlySet<ToolName> = new Set([
+  ToolName.SendCommand,
+  ToolName.SendKey,
+  ToolName.UploadFile,
+  ToolName.DownloadFile,
+]);
+
+/** Whether `tool` may be invoked while the extension reports `mode`. */
+export function isToolAllowedInMode(tool: ToolName, mode: AgentMode): boolean {
+  if (SHARED_MODE_TOOLS.has(tool)) return true;
+  return mode === 'manual'
+    ? tool === ToolName.SuggestCommand
+    : APPROVAL_ONLY_TOOLS.has(tool);
+}
+
+/** Tools exposed (and permitted) in `mode`, in TOOLS order. */
+export function toolsForMode(mode: AgentMode): ToolName[] {
+  return TOOLS.filter((t) => isToolAllowedInMode(t.name, mode)).map((t) => t.name);
+}
 
 export const TOOL_MAP: ReadonlyMap<ToolName, ToolDescriptor> = new Map(
   TOOLS.map((t) => [t.name, t])

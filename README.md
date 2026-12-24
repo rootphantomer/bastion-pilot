@@ -80,30 +80,54 @@ V2.0 ship built in; anything xterm.js-based works with the generic profile.
 | Doubao Work / URL-only clients       | `bastion-pilot mcp-http` (Streamable HTTP)               |
 | Side panel                           | approvals with command purpose, read-only shared context |
 
-Tools exposed to agents: `list_sessions`, `send_command`, `suggest_command`, `read_output`,
-`wait_output`, `send_key`, `get_screen`, `upload_file`, `download_file` (plus
-`get_shared_context` / `append_shared_context`) — see
-[docs/tools.md](./docs/tools.md) for the full contract. Every tool result is also appended to
-per-session transcripts for post-incident review (`bastion-pilot transcripts`).
+BastionPilot has two explicit **agent execution modes**, selected on the extension's Settings
+(Options) page and never auto-switched from chat input:
 
-Manual-guided mode: when you want to type every command yourself, ask the agent to use
-`suggest_command` — it shows one command on a card in the terminal page, never types anything into
-the terminal, needs no approval prompt, and returns the output after you click
-**已执行完，读取结果**. Suggestions hitting ops redlines are rejected and never shown.
+- **审批模式 (approval, default)** — the original behavior. Agents may call `send_command`,
+  `send_key`, `upload_file`, `download_file` and `suggest_command` is unavailable; mutating tools
+  go through the bridge approval policy (`auto` / `confirm` / `readonly` + allowlist, default
+  `confirm`).
+- **手工模式 (manual)** — agents cannot type into the terminal at all. The mutating tools above
+  are removed from the MCP tool list and also blocked on the daemon. Instead the agent calls
+  `suggest_command` one command at a time: a floating card on the terminal page shows the command
+  and a Chinese explanation, you type and run it by hand, then click **已执行完，读取结果**.
+  The agent receives that output and proposes the next command. `suggest_command` never writes
+  to the terminal, never appends a sentinel, needs no approval and no open side panel, and rejects
+  ops-redline suggestions outright without showing a card.
+
+Both modes share the read-only/context tools: `list_sessions`, `read_output`, `wait_output`,
+`get_screen`, `get_shared_context`, `append_shared_context`, plus `get_config` (returns the
+active mode, approval policy and tool list). Approval mode exposes 11 tools; manual mode exposes
+8 tools — see [docs/tools.md](./docs/tools.md) for the full contract. Every tool result is also
+appended to per-session transcripts for post-incident review (`bastion-pilot transcripts`).
+
+**How agents learn the mode.** Changing the mode in Options reconnects the extension to the daemon
+immediately, and the extension reports `agentMode` in its `hello` handshake. When an MCP client
+connects (`bastion-pilot mcp` stdio or `mcp-http` per HTTP session), the MCP server reads the mode
+from the daemon and builds both the MCP tool list and the session instructions (`MCP initialize`
+instructions) for that mode, so the agent knows which mode it is in before its first tool call.
+Switching modes **mid-session** requires reconnecting the MCP session in your client (or starting
+a new MCP session): an existing session keeps the tools and instructions it connected with, while
+the daemon enforces the latest live mode on every tool call. `get_config` is callable in both
+modes when an agent needs to re-check the current setting.
 
 Safety rails:
 
-- **Approval is universal.** Modes `auto` / `confirm` / `readonly` + allowlist are enforced on the
-  bridge for _every_ brain. Default is `confirm`: each mutating command waits for your click (side
-  panel or OS notification). Approval cards and notifications include a deterministic description
-  of the command's purpose (e.g. “Run script/command”, “Read file”) so you can confirm what it does.
-  Optionally, the extension's "Use LLM-provided command description" setting lets the calling LLM
-  supply a one-line `purpose` with each tool call; invalid or missing descriptions fall back to the
-  deterministic one.
-- **Every call is logged locally.** One JSONL line per tool call under `~/.bastion-pilot/audit/`.
-- **Read-only stays read-only.** `list_sessions`, `read_output`, `wait_output`, `get_screen`
-  never require approval. `suggest_command` also never writes to the terminal (you type it
-  yourself), so it needs no approval either — except that redline suggestions are refused.
+- **Strict mode isolation on the bridge.** Even if a client or model tries to call a tool not
+  listed for the current mode, the daemon rejects it, logs the block in the audit JSONL and tells
+  the model to reconnect or use the mode-appropriate tool.
+- **Approval in approval mode.** Modes `auto` / `confirm` / `readonly` + allowlist are enforced on
+  the bridge for approval-mode mutating tools. Default is `confirm` + `requireUserApproval: true`:
+  each mutating command waits for your click (side panel or OS notification). Approval cards and
+  notifications include a deterministic description of the command's purpose (e.g. “Run
+  script/command”, “Read file”). Optionally, the extension's "Use LLM-provided command
+  description" setting lets the calling LLM supply a one-line `purpose` with each tool call;
+  invalid or missing descriptions fall back to the deterministic one.
+- **Every call is logged locally.** One JSONL line per tool call (including blocked calls and
+  manual suggestions) under `~/.bastion-pilot/audit/`.
+- **Read-only stays read-only.** `list_sessions`, `read_output`, `wait_output`, `get_screen` and
+  `get_config` never require approval. In manual mode, `suggest_command` also never writes to the
+  terminal — except that redline suggestions are refused.
 - **Sites are opt-in.** The extension only runs on origins you explicitly grant in its options.
 - **Your compliance story is unchanged.** The bastion's own session recording keeps recording —
   BastionPilot types like a human.
@@ -207,16 +231,17 @@ approval and audit path.
 | `approval.requireUserApproval` | `true`    | every command, keystroke and file operation needs an explicit panel approval |
 | `approval.confirmTimeoutMs`    | `120000`  | unanswered approvals are denied after this                                   |
 | `approval.readonlyAllowlist`   | `[]`      | regex list; in `readonly` mode matching commands are allowed                 |
-| `providers[]`                  | `[]`      | daemon built-in chat providers (not exposed by the extension)                |
-| `activeProviderId`             | `null`    | provider used by the daemon's built-in loop                                  |
-| `agent.maxIterations`          | `30`      | loop cap for the daemon built-in agent                                       |
-| `agent.systemPrompt`           | built-in  | replace the daemon's default safety-first prompt                             |
 | `output.maxInlineChars`        | `6000`    | larger outputs are truncated + saved to a file                               |
 | `transcripts.enabled`          | `true`    | per-session terminal transcripts under `~/.bastion-pilot/transcripts/`       |
 
-Extension-side settings (options page): daemon URL, pairing token, granted origins, the site
-profile per origin (`generic-xterm` / `jumpserver` / `anheng-mingyu`), terminal behavior switches,
-and the optional human-like command delay. The extension stores no remote AI provider credentials.
+BastionPilot no longer ships a daemon built-in chat/agent loop: all conversations happen in
+external MCP clients (Claude Code, Codex, Doubao Work, ...). Legacy `providers`, `activeProviderId`
+and `agent` keys in an existing `config.json` are ignored on load.
+
+Extension-side settings (options page): daemon URL, pairing token, **Agent 模式**
+（审批模式 `approval` / 手工模式 `manual`, default `approval`), granted origins, the site profile
+per origin (`generic-xterm` / `jumpserver` / `anheng-mingyu`), terminal behavior switches, and the
+optional human-like command delay. The extension stores no remote AI provider credentials.
 
 ## Troubleshooting
 
@@ -234,7 +259,7 @@ and the optional human-like command delay. The extension stores no remote AI pro
 ```bash
 pnpm install
 pnpm all        # build + typecheck + test + lint
-pnpm test       # 123 tests across protocol / bridge / extension
+pnpm test       # vitest suites in protocol / bridge / extension
 pnpm --filter @bastion-pilot/extension zip   # release zip for the extension
 node scripts/gen-icons.mjs                   # regenerate icons
 ```
@@ -243,7 +268,7 @@ Monorepo layout:
 
 ```
 packages/protocol   shared wire protocol, tool contract, terminal text renderer
-packages/bridge     daemon, MCP server, built-in agent loop, approvals, audit
+packages/bridge     daemon, MCP server, approvals, audit
 packages/extension  MV3 extension (interceptor, controller, worker, panel, options)
 profiles            docs for adapting further bastion products
 ```

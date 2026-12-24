@@ -39,7 +39,7 @@ class FakeExtension {
   onApprovalRequest?: (req: { requestId: string; summary: string }) => void;
   readonly welcome: Promise<void>;
 
-  constructor(url: string, opts: { humanTyping?: boolean } = {}) {
+  constructor(url: string, opts: { humanTyping?: boolean; agentMode?: 'approval' | 'manual' } = {}) {
     this.ws = new WebSocket(url);
     this.welcome = new Promise<void>((resolve, reject) => {
       this.ws.on('error', reject);
@@ -50,6 +50,7 @@ class FakeExtension {
           name: 'fake-ext',
           version: '0',
           humanTyping: opts.humanTyping === true,
+          ...(opts.agentMode ? { agentMode: opts.agentMode } : {}),
         });
       });
       this.ws.on('message', (raw) => {
@@ -144,7 +145,7 @@ describe('daemon e2e', () => {
 
   async function boot(
     approvalMode: 'auto' | 'confirm' | 'readonly',
-    opts: { humanTyping?: boolean } = {}
+    opts: { humanTyping?: boolean; agentMode?: 'approval' | 'manual' } = {}
   ) {
     const home = makeHome(approvalMode);
     const daemon = await startDaemon({ configHome: home });
@@ -235,7 +236,7 @@ describe('daemon e2e', () => {
   });
 
   it('routes suggest_command without approval cards in strict confirm mode and never routes redlines', async () => {
-    const { ext, brain } = await boot('confirm');
+    const { ext, brain } = await boot('confirm', { agentMode: 'manual' });
     ext.sendSessions([session]);
 
     let suggestCalls = 0;
@@ -278,68 +279,90 @@ describe('daemon e2e', () => {
     expect(ext.last('approval_request')).toBeUndefined();
   });
 
-  it('reads and updates provider settings over the authenticated options connection', async () => {
-    const { home, url } = await boot('auto');
-    const ws = new WebSocket(url);
-    const waitFor = (type: string) =>
-      new Promise<BpMessage>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`timeout waiting for ${type}`)), 4_000);
-        ws.on('message', (raw) => {
-          const msg = JSON.parse(String(raw)) as BpMessage;
-          if (msg.type === 'ping') ws.send(JSON.stringify(makeEnvelope('pong', {})));
-          if (msg.type === type) {
-            clearTimeout(timer);
-            resolve(msg);
-          }
-        });
-      });
-    await new Promise<void>((resolve, reject) => {
-      ws.once('error', reject);
-      ws.once('open', () => {
-        ws.send(
-          JSON.stringify(
-            makeEnvelope('hello', {
-              token: TOKEN,
-              role: 'brain',
-              name: 'options-page',
-              version: '0',
-            })
-          )
-        );
-        resolve();
-      });
-    });
-    await waitFor('welcome');
-    ws.send(JSON.stringify(makeEnvelope('provider_configs_get', {})));
-    const initial = await waitFor('provider_configs');
-    expect(initial.payload.providers).toEqual([]);
+  it('serves get_config locally and enforces strict mode isolation across live mode changes', async () => {
+    const { ext, brain, daemon } = await boot('auto');
 
-    ws.send(
-      JSON.stringify(
-        makeEnvelope('provider_configs_update', {
-          providers: [
-            {
-              id: 'local',
-              label: 'Local model',
-              baseUrl: 'http://127.0.0.1:11434/v1',
-              apiKey: 'test-key',
-              model: 'qwen2.5',
-              stream: true,
-            },
-          ],
-          activeProviderId: 'local',
-        })
-      )
-    );
-    const saved = await waitFor('provider_configs_saved');
-    expect(saved.payload.providerCount).toBe(1);
-    const config = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')) as {
-      providers: Array<{ id: string; apiKey: string }>;
-      activeProviderId: string;
+    // Approval mode (extension default): get_config is answered by the daemon itself.
+    let extToolCalls = 0;
+    ext.onToolCall = (call) => {
+      extToolCalls++;
+      ext.replyToolError(call.callId, `unexpected extension call ${call.tool}`);
     };
-    expect(config.providers[0]).toMatchObject({ id: 'local', apiKey: 'test-key' });
-    expect(config.activeProviderId).toBe('local');
-    ws.close();
+    const approvalCfg = (await brain.executeTool('mcp', 'get_config', {})) as {
+      mode: string;
+      tools: string[];
+    };
+    expect(approvalCfg.mode).toBe('approval');
+    expect(approvalCfg.tools).toContain('send_command');
+    expect(approvalCfg.tools).not.toContain('suggest_command');
+    expect(extToolCalls).toBe(0);
+
+    await expect(
+      brain.executeTool('mcp', 'suggest_command', { sessionId: 'sess_1', command: 'ls' })
+    ).rejects.toThrow(/Blocked by agent mode \(approval\)/);
+    expect(extToolCalls).toBe(0);
+    expect(ext.last('approval_request')).toBeUndefined();
+
+    // Switch to manual mode: extension reconnects and announces agentMode in hello.
+    ext.close();
+    const manualExt = new FakeExtension(
+      `ws://127.0.0.1:${daemon.port}`,
+      { agentMode: 'manual' }
+    );
+    cleanups.push(async () => manualExt.close());
+    await manualExt.welcome;
+
+    const manualCfg = (await brain.executeTool('mcp', 'get_config', {})) as {
+      mode: string;
+      tools: string[];
+    };
+    expect(manualCfg.mode).toBe('manual');
+    expect(manualCfg.tools).toContain('suggest_command');
+    expect(manualCfg.tools).not.toContain('send_command');
+
+    let manualExtCalls = 0;
+    manualExt.onToolCall = (call) => {
+      manualExtCalls++;
+      if (call.tool === 'suggest_command') {
+        manualExt.replyTool(call.callId, {
+          status: 'confirmed',
+          nextCursor: 10,
+          text: 'user@host:~$ df -h\r\n/dev/sda1 20G\r\n',
+          hasMore: false,
+        });
+        return;
+      }
+      manualExt.replyToolError(call.callId, `unexpected tool ${call.tool}`);
+    };
+
+    for (const writeTool of ['send_command', 'send_key', 'upload_file', 'download_file']) {
+      const params =
+        writeTool === 'send_command'
+          ? { sessionId: 'sess_1', command: 'ls' }
+          : writeTool === 'send_key'
+            ? { sessionId: 'sess_1', key: 'ctrl+c' }
+            : writeTool === 'upload_file'
+              ? { sessionId: 'sess_1', localPath: 'C:/tmp/a.txt', remotePath: '/tmp/a.txt' }
+              : { sessionId: 'sess_1', remotePath: '/tmp/a.txt', localPath: 'C:/tmp/b.txt' };
+      await expect(brain.executeTool('mcp', writeTool, params)).rejects.toThrow(
+        /Blocked by agent mode \(manual\)/
+      );
+    }
+    expect(manualExtCalls).toBe(0);
+    expect(manualExt.last('approval_request')).toBeUndefined();
+
+    // suggest_command works in manual mode and reaches the extension.
+    const suggested = (await brain.executeTool('mcp', 'suggest_command', {
+      sessionId: 'sess_1',
+      command: 'df -h',
+    })) as { status: string };
+    expect(suggested.status).toBe('confirmed');
+    expect(manualExtCalls).toBe(1);
+
+    const health = (await (
+      await fetch(`http://127.0.0.1:${daemon.port}/health`)
+    ).json()) as { agentMode: string };
+    expect(health.agentMode).toBe('manual');
   });
 
   it('saves oversized output to a file and reports the path', async () => {
@@ -554,33 +577,4 @@ describe('daemon e2e', () => {
     expect(served).toBe(true);
   }, 30_000);
 
-  it('replays the latest persisted chat when the panel asks for a new chat', async () => {
-    const { home, ext } = await boot('auto');
-    const chatsDir = path.join(home, 'chats');
-    fs.mkdirSync(chatsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(chatsDir, 'prev-chat.json'),
-      JSON.stringify({
-        chatId: 'prev-chat',
-        providerId: null,
-        messages: [
-          { role: 'user', content: 'check the disk' },
-          { role: 'assistant', content: 'df -h says 80% used.' },
-          { role: 'tool', content: 'x'.repeat(1000) },
-        ],
-      })
-    );
-
-    ext.send('chat_new', {});
-    const created = await ext.wait('chat_created');
-    expect(created.payload.chatId).toBe('prev-chat');
-    const replay = await ext.wait('chat_replay');
-    expect(replay.payload.chatId).toBe('prev-chat');
-    const messages = replay.payload.messages as Array<{ role: string; content: string }>;
-    const roles = messages.map((m) => m.role);
-    expect(roles).toEqual(['user', 'assistant', 'tool']);
-    const toolMsg = messages[2]!;
-    expect(String(toolMsg.content).length).toBeLessThan(400);
-    expect(String(toolMsg.content)).toContain('…');
-  });
 });

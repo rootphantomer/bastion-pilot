@@ -2,7 +2,7 @@
   "name": "bastion-pilot",
   "version": "0.4.6-no-remote-ai",
   "type": "module",
-  "description": "BastionPilot local bridge: daemon (WS hub, approvals, audit) + MCP server + built-in agent loop. Bring AI agents to bastion-host web terminals.",
+  "description": "BastionPilot local bridge: daemon (WS hub, approvals, audit) + MCP server for external AI agents. Bring AI agents to bastion-host web terminals.",
   "license": "MIT",
   "bin": {
     "bastion-pilot": "./dist/cli.js"

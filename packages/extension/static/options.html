@@ -86,6 +86,34 @@
 
       <section>
         <h2><span>04</span> 审批与审计</h2>
+        <p><strong>Agent 工作模式</strong></p>
+        <label class="toggle-row">
+          <input id="agent-mode-approval" name="agent-mode" type="radio" value="approval" checked />
+          <span>
+            <strong>审批模式（默认）</strong>
+            <small>
+              沿用原有方式：agent 通过 MCP 直接调用 <code>send_command</code> 等写入工具，由你在侧边栏审批确认；
+              手工引导命令 <code>suggest_command</code> 在此模式下关闭。
+            </small>
+          </span>
+        </label>
+        <label class="toggle-row">
+          <input id="agent-mode-manual" name="agent-mode" type="radio" value="manual" />
+          <span>
+            <strong>手工模式</strong>
+            <small>
+              agent 不碰终端写入，只用 <code>suggest_command</code> 在堡垒机页面上给出一条建议命令，
+              由你亲手敲入并执行，点「已执行完，读取结果」后 agent 读取输出再给出下一条命令；
+              <code>send_command</code>、<code>send_key</code>、<code>upload_file</code>、<code>download_file</code> 在此模式下禁用。
+            </small>
+          </span>
+        </label>
+        <p id="agent-mode-result" class="result"></p>
+        <p class="hint">
+          模式保存在本扩展中，修改后立即生效（扩展自动重连并上报模式）；新连上的 MCP 会话会在
+          <code>instructions</code> 中读到当前模式并只加载该模式的工具，已连上的会话也可调用
+          <code>get_config</code> 获取当前模式与可用工具列表（旧会话重连 MCP 可刷新工具列表与提示词）。
+        </p>
         <p class="hint">
           审批与审计由本地服务统一控制。默认严格模式会在每条终端命令、按键和文件操作前
           显示审批卡片；未批准或超时都会拒绝执行。高级用户可在

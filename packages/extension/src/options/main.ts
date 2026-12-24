@@ -24,6 +24,7 @@ interface Settings {
   humanTyping?: boolean;
   humanTypingDelayMs?: number;
   llmPurpose?: boolean;
+  agentMode?: 'approval' | 'manual';
 }
 
 const DEFAULTS: Settings = {
@@ -34,6 +35,7 @@ const DEFAULTS: Settings = {
   humanTyping: false,
   humanTypingDelayMs: DEFAULT_HUMAN_TYPING_DELAY_MS,
   llmPurpose: false,
+  agentMode: 'approval',
 };
 
 const urlInput = document.getElementById('daemon-url') as HTMLInputElement;
@@ -53,6 +55,9 @@ const humanTypingDelayInput = document.getElementById('human-typing-delay') as H
 const humanTypingResult = document.getElementById('human-typing-result') as HTMLElement;
 const llmPurposeInput = document.getElementById('llm-purpose') as HTMLInputElement;
 const llmPurposeResult = document.getElementById('llm-purpose-result') as HTMLElement;
+const agentModeApprovalInput = document.getElementById('agent-mode-approval') as HTMLInputElement;
+const agentModeManualInput = document.getElementById('agent-mode-manual') as HTMLInputElement;
+const agentModeResult = document.getElementById('agent-mode-result') as HTMLElement;
 document.querySelector('.ver')!.textContent = `v${chrome.runtime.getManifest().version}`;
 
 let settings: Settings = { ...DEFAULTS };
@@ -73,6 +78,10 @@ async function load() {
     Math.round((settings.humanTypingDelayMs ?? DEFAULT_HUMAN_TYPING_DELAY_MS) / 1_000)
   );
   llmPurposeInput.checked = settings.llmPurpose === true;
+  const mode = settings.agentMode === 'manual' ? 'manual' : 'approval';
+  settings.agentMode = mode;
+  agentModeManualInput.checked = mode === 'manual';
+  agentModeApprovalInput.checked = mode !== 'manual';
   renderSites();
 }
 
@@ -181,6 +190,25 @@ llmPurposeInput.addEventListener('change', () => {
       llmPurposeResult.className = 'result err';
     });
 });
+
+function saveAgentMode() {
+  settings.agentMode = agentModeManualInput.checked ? 'manual' : 'approval';
+  agentModeResult.textContent = '正在保存…';
+  agentModeResult.className = 'result';
+  chrome.storage.sync
+    .set({ [SETTINGS_KEY]: settings })
+    .then(() => {
+      agentModeResult.textContent = '已保存，当前模式立即生效；重连 MCP 可刷新工具列表。';
+      agentModeResult.className = 'result ok';
+    })
+    .catch((err) => {
+      agentModeResult.textContent = `保存失败：${(err as Error).message}`;
+      agentModeResult.className = 'result err';
+    });
+}
+
+agentModeApprovalInput.addEventListener('change', saveAgentMode);
+agentModeManualInput.addEventListener('change', saveAgentMode);
 
 testBtn.addEventListener('click', () => {
   const url = urlInput.value.trim() || DEFAULTS.daemonUrl;

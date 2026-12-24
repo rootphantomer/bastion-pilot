@@ -53,7 +53,7 @@ program
 
 program
   .command('doctor')
-  .description('Check daemon, extension connection and AI provider reachability')
+  .description('Check daemon and extension connectivity')
   .action(async () => {
     const { config, configPath } = loadConfig(resolveHome());
     const ok = await runDoctor(config, configPath);
@@ -108,7 +108,6 @@ Config:  ${configPath} ${created ? '(created; contains a fresh pairing token)' :
 Daemon:  ${url}
 Audit:   ${paths.auditDir}
 Outputs: ${paths.outputsDir}
-Chats:   ${paths.chatsDir}
 Transcripts: ${paths.transcriptsDir}
 Downloads:   ${paths.downloadsDir}
 
@@ -119,28 +118,23 @@ Pairing token (paste into the extension options page):
    Chrome/Edge → chrome://extensions → enable "Developer mode" → "Load unpacked"
    → select packages/extension/dist (or the downloaded release zip, unzipped).
 
-2) Connect the extension
+2) Connect the extension and choose the mode
    Open the BastionPilot side panel → Settings → paste the token → Save.
    Grant the extension access to your bastion host origin when prompted.
+   Under "Agent 工作模式", pick 审批模式 (default; agent runs commands with approval)
+   or 手工模式 (agent suggests commands; you type them by hand).
 
-3) Use it from an MCP client (recommended brain)
+3) Use it from an MCP client
    Claude Code:  claude mcp add bastion-pilot -- npx -y bastion-pilot mcp
                  (or: claude mcp add bastion-pilot -- <path-to>/dist/cli.js mcp)
    Codex CLI:    add to ~/.codex/config.toml:
                  [mcp_servers.bastion-pilot]
                  command = "bastion-pilot"
                  args = ["mcp"]
+   The MCP server reads the current mode on connect and writes it into its instructions
+   (tools also follow that mode; call get_config to re-check the live mode).
 
-4) Optional: built-in side-panel chat with your own AI provider
-   Add an OpenAI-compatible provider to ${configPath}:
-     "providers": [
-       { "id": "default", "baseUrl": "https://api.openai.com/v1",
-         "apiKey": "sk-...", "model": "gpt-4o" }
-     ],
-     "activeProviderId": "default"
-   Self-hosted / intranet gateways work the same way (any OpenAI-compatible URL).
-
-5) Verify:  bastion-pilot doctor
+4) Verify:  bastion-pilot doctor
 `
   );
 }
@@ -180,7 +174,7 @@ async function runDoctor(config: BastionPilotConfig, configPath: string): Promis
     checks.push({
       name: 'daemon',
       ok: true,
-      detail: `v${health.version}, uptime ${health.uptimeS}s, approval mode: ${health.approvalMode}`,
+      detail: `v${health.version}, uptime ${health.uptimeS}s, approval mode: ${health.approvalMode}, agent mode: ${health.agentMode ?? 'approval'}`,
     });
     checks.push({
       name: 'extension',
@@ -196,40 +190,6 @@ async function runDoctor(config: BastionPilotConfig, configPath: string): Promis
       ok: false,
       detail: 'not running — start it with `bastion-pilot daemon` (or let the MCP server spawn it)',
     });
-  }
-
-  if (config.providers.length === 0) {
-    checks.push({
-      name: 'ai-provider',
-      ok: true,
-      detail:
-        'none configured (built-in chat disabled; MCP brains like Claude Code still work). ' +
-        'Add an OpenAI-compatible provider to the config to enable the side-panel chat.',
-    });
-  } else {
-    for (const provider of config.providers) {
-      const base = provider.baseUrl.replace(/\/+$/, '');
-      try {
-        const res = await fetch(`${base}/models`, {
-          headers: { authorization: `Bearer ${provider.apiKey}` },
-          signal: AbortSignal.timeout(5_000),
-        });
-        checks.push({
-          name: `ai-provider:${provider.id}`,
-          ok: res.status === 200,
-          detail:
-            res.status === 200
-              ? `reachable, model: ${provider.model}`
-              : `HTTP ${res.status} from ${base}/models (check baseUrl/apiKey)`,
-        });
-      } catch (err) {
-        checks.push({
-          name: `ai-provider:${provider.id}`,
-          ok: false,
-          detail: `unreachable: ${(err as Error).message}`,
-        });
-      }
-    }
   }
 
   let allOk = true;

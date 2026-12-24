@@ -47,6 +47,26 @@ describe('renderToolResult', () => {
     expect(text).toContain('likely finished');
   });
 
+  it('renders get_config with the active mode, approval policy and next-step guidance', () => {
+    const approval = renderToolResult('get_config', {
+      mode: 'approval',
+      approval: { mode: 'confirm', requireUserApproval: true },
+      tools: ['list_sessions', 'send_command'],
+    });
+    expect(approval).toContain('agent mode: approval (审批模式)');
+    expect(approval).toContain('requireUserApproval=true');
+    expect(approval).toContain('suggest_command is only available in manual mode');
+
+    const manual = renderToolResult('get_config', {
+      mode: 'manual',
+      approval: { mode: 'confirm', requireUserApproval: true },
+      tools: ['list_sessions', 'suggest_command'],
+    });
+    expect(manual).toContain('agent mode: manual (手工模式)');
+    expect(manual).toContain('suggest_command');
+    expect(manual).toContain('Approval-mode write tools');
+  });
+
   it('renders suggest_command confirmed, timeout and cancelled statuses', () => {
     const confirmed = renderToolResult('suggest_command', {
       status: 'confirmed',

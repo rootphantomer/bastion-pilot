@@ -1,22 +1,50 @@
 # Agent tool contract
 
-BastionPilot exposes eleven tools identically to every brain — MCP clients over `bastion-pilot mcp` /
-`bastion-pilot mcp-http` (Claude Code, Codex, ...) and the built-in side-panel agent.
-Schemas are enforced with zod on the bridge and validated again in the extension.
+BastionPilot has 12 tool contracts in total, exposed to external MCP clients over `bastion-pilot mcp`
+(stdio) and `bastion-pilot mcp-http` (Streamable HTTP) — Claude Code, Codex, Doubao Work, etc. There
+is **no built-in chat agent or remote AI provider** in the extension or daemon.
 
-| Tool                     | Kind                        | Purpose                                                                                        |
-| ------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------- |
-| `list_sessions`          | read-only                  | Discover hooked terminal tabs (one session per tab or terminal iframe).                        |
-| `read_output`            | read-only                  | Incremental read with a cursor.                                                                |
-| `wait_output`            | read-only                  | Block until new output goes quiet or the timeout elapses.                                      |
-| `get_screen`             | read-only                  | Text snapshot of the visible screen (alternate-screen friendly).                               |
-| `get_shared_context`     | read-only                  | Read recent shared notes between the side panel and local MCP agents (background only).        |
-| `suggest_command`        | manual guide (no PTY write) | Show one suggested command on a card in the terminal page for the user to type by hand.        |
-| `send_command`           | mutating                   | Type a command, press Enter, watch it complete. Requires approval by default.                  |
-| `send_key`               | mutating                   | Special keys: `ctrl+c`, `enter`, `esc`, arrows, ... Requires approval by default.              |
-| `upload_file`            | mutating                   | Push a local file to the server through the terminal. Requires approval by default.            |
-| `download_file`          | mutating                   | Pull a remote file to the local machine through the terminal. Requires approval by default.    |
-| `append_shared_context`  | context note (no PTY write) | Append a shared note visible to the side panel and other connected agents.                    |
+Which tools a given MCP session sees depends on the **agent execution mode** selected on the
+extension Settings (Options) page. When an MCP session initializes, the MCP server asks the daemon
+for the current mode and registers only that mode's tools, with matching MCP `instructions` and tool
+descriptions. Every mode also enforces the same boundary on the daemon: calling a tool outside the
+active mode fails with `Blocked by agent mode (<mode>): ...` and is recorded in the audit log.
+
+| Tool                    | Kind                        | Mode(s)    | Purpose                                                                                 |
+| ----------------------- | --------------------------- | ---------- | --------------------------------------------------------------------------------------- |
+| `list_sessions`         | read-only                   | both       | Discover hooked terminal tabs (one session per tab or terminal iframe).                 |
+| `read_output`           | read-only                   | both       | Incremental read with a cursor.                                                         |
+| `wait_output`           | read-only                   | both       | Block until new output goes quiet or the timeout elapses.                               |
+| `get_screen`            | read-only                   | both       | Text snapshot of the visible screen (alternate-screen friendly).                        |
+| `get_shared_context`    | read-only                   | both       | Read recent shared notes between the side panel and local MCP agents (background only). |
+| `get_config`            | read-only                   | both       | Read current agent mode (`approval` / `manual`), approval policy and allowed tool list. |
+| `append_shared_context` | context note (no PTY write) | both       | Append a shared note visible to the side panel and other connected agents.              |
+| `suggest_command`       | manual guide (no PTY write) | `manual`   | Show one suggested command on a card in the terminal page for the user to type by hand. |
+| `send_command`          | mutating                    | `approval` | Type a command, press Enter, watch it complete. Requires approval by default.           |
+| `send_key`              | mutating                    | `approval` | Special keys: `ctrl+c`, `enter`, `esc`, arrows, ... Requires approval by default.       |
+| `upload_file`           | mutating                    | `approval` | Push a local file to the server through the terminal. Requires approval by default.     |
+| `download_file`         | mutating                    | `approval` | Pull a remote file to the local machine through the terminal. Requires approval by default. |
+
+`get_config` (no parameters, handled locally by the daemon without any terminal tab) returns:
+
+```jsonc
+{
+  "mode": "manual", // "approval" | "manual"
+  "approval": { "mode": "confirm", "requireUserApproval": true },
+  "tools": ["list_sessions", "...", "suggest_command"], // exact tools allowed in `mode`
+}
+```
+
+Mode switching and MCP sessions:
+
+- Changing the mode in Options saves immediately and reconnects the extension to the daemon, which
+  reports `agentMode` on its next `hello`. If no extension is connected, `get_config` and new MCP
+  sessions fall back to `approval`.
+- `bastion-pilot mcp` (stdio) reads the mode once when the process starts. `mcp-http` reads it once
+  per newly initialized HTTP MCP session (`mcp-session-id`).
+- **Changing modes mid-session does not hot-swap an open MCP session's tool list or instructions.**
+  Reconnect the MCP session in the client (or call `get_config` to notice the change and ask the user
+  to reconnect). The daemon always enforces the latest reported mode on every call.
 
 The file tools are orchestrated by the daemon (approval applies once for the whole transfer) and
 are capped at ~64 MB per file — a terminal stream is not an SFTP replacement; use
@@ -53,9 +81,10 @@ absolute `localPath` is given, with mode 600.
 
 ## Manual-guided mode (`suggest_command`)
 
-When the user wants to run every command by hand themselves (for example on sensitive production
-hosts, around sudo/password prompts, or for change windows that forbid AI-typed input), the agent
-should call `suggest_command` **one command per call** instead of `send_command`:
+When the extension Settings page is set to **手工模式 (manual)** (for example on sensitive production
+hosts, around sudo/password prompts, or for change windows that forbid AI-typed input), `suggest_command`
+is the **only** command-sending tool registered in the MCP session; `send_command` and the other mutating
+tools are absent. The agent calls `suggest_command` **one command per call**:
 
 1. The agent passes `{ sessionId, command, note?, timeoutMs? }`:
    - `command` — one single-line shell command (no `\r\n`, no Markdown fences, max 4,000 chars).
@@ -92,9 +121,10 @@ Agent rules for the loop:
 
 Approval and redline policy:
 
-- `suggest_command` never writes to the server terminal, so it is **approval-free** in every mode
-  (`auto` / `confirm` / `readonly`, including `requireUserApproval: true`) and **does not require
-  the side panel to be open** — the card lives directly on the terminal page.
+- `suggest_command` is available **only in `manual` mode** (in `approval` mode it is neither listed
+  nor accepted). It never writes to the server terminal, so it is **approval-free** regardless of
+  `approval.mode` (`auto` / `confirm` / `readonly`, including `requireUserApproval: true`) and
+  **does not require the side panel to be open** — the card lives directly on the terminal page.
 - Redline commands are **rejected outright and never shown on a card**. Command redline rules are
   evaluated against `command` (as `send_command` rules); the call fails with a `redline` error and
   is recorded in the audit log with `redlineIds`.
@@ -130,7 +160,8 @@ human types — manual guidance does not bypass bastion auditing.
 ## Behavioral rules baked into tool descriptions
 
 - One logical command per `send_command` / `suggest_command` (chain steps with `&&`); no
-  interactive full-screen programs for `send_command`.
+  interactive full-screen programs for `send_command`. In `manual` mode, interactive or password
+  prompts are explained in `note` for the human to handle.
 - Never type passwords or interactive secrets — for `send_command` refuse and ask the human; for
   `suggest_command` tell the human (in `note` or chat) what to type without putting secrets in it.
 - Abort runaway commands with `send_key ctrl+c` (or ask the human to press Ctrl+C in manual mode)
