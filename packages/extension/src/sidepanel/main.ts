@@ -28,6 +28,7 @@ interface StateMessage {
     requestId: string;
     tool: string;
     summary: string;
+    purpose?: string;
     sessionId?: string;
     redline?: { title: string; details: string[] };
   }>;
@@ -186,6 +187,7 @@ function renderApprovals(approvals: StateMessage['approvals']) {
     div.innerHTML = `
       <div class="title"></div>
       <div class="redline-warning hidden"></div>
+      <div class="purpose"></div>
       <div class="summary"></div>
       <div class="actions">
         <button class="approve">批准执行</button>
@@ -200,6 +202,9 @@ function renderApprovals(approvals: StateMessage['approvals']) {
       warning.textContent = `${approval.redline.title}：${approval.redline.details.join('；')}`;
       (div.querySelector('.approve') as HTMLButtonElement).textContent = '二次确认并批准';
     }
+    const purposeEl = div.querySelector('.purpose') as HTMLElement;
+    if (approval.purpose) purposeEl.textContent = `功能：${approval.purpose}`;
+    else purposeEl.remove();
     (div.querySelector('.summary') as HTMLElement).textContent = approval.summary;
     (div.querySelector('.approve') as HTMLButtonElement).addEventListener('click', () => {
       postToBackground({

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   ToolName,
+  describeCommandIntent,
   inspectRedlines,
   toRedlineWarning,
   type RedlineWarning,
@@ -29,6 +30,8 @@ export interface ApprovalRequest {
   tool: string;
   sessionId?: string;
   summary: string;
+  /** Human-readable description of what this tool call does. */
+  purpose?: string;
   /** Present when a built-in ops redline matched; forces a secondary confirmation. */
   redline?: RedlineWarning;
   expiresAt: number;
@@ -98,6 +101,7 @@ export class ApprovalEngine {
     if (isReadonlyTool(tool)) return { approved: true, reason: 'read-only tool' };
 
     const summary = summarizeToolCall(tool, params);
+    const purpose = describeCommandIntent(tool, params);
     const findings = inspectRedlines(tool, params);
     const redlineIds = findings.map((finding) => finding.id);
     const redline = toRedlineWarning(findings);
@@ -119,6 +123,7 @@ export class ApprovalEngine {
         tool,
         sessionId: typeof params.sessionId === 'string' ? params.sessionId : undefined,
         summary,
+        purpose,
         ...(redline ? { redline } : {}),
         expiresAt: Date.now() + timeoutMs,
       };

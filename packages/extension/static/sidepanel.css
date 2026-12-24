@@ -233,6 +233,12 @@ code {
 .approval .redline-warning.hidden {
   display: none;
 }
+.approval .purpose {
+  margin-bottom: 3px;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.4;
+}
 .approval .summary {
   color: #6f5b35;
 }

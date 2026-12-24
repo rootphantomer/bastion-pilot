@@ -26,6 +26,7 @@ interface Settings {
   token: string;
   sites: SiteEntry[];
   defaultWaitMs?: number;
+  humanTyping?: boolean;
 }
 
 interface PendingApproval {
@@ -34,6 +35,7 @@ interface PendingApproval {
   tool: string;
   sessionId?: string;
   summary: string;
+  purpose?: string;
   redline?: { title: string; details: string[] };
   expiresAt: number;
 }
@@ -47,6 +49,7 @@ const DEFAULTS: Settings = {
   daemonUrl: 'ws://127.0.0.1:8765',
   token: '',
   sites: [],
+  humanTyping: false,
 };
 
 async function loadSettings(): Promise<Settings> {
@@ -154,6 +157,7 @@ class DaemonConnection {
             role: 'extension',
             name: 'BastionPilot',
             version: chrome.runtime.getManifest().version,
+            humanTyping: settings.humanTyping === true,
           })
         )
       );
@@ -327,6 +331,7 @@ async function onDaemonMessage(msg: DaemonMessage) {
         tool: msg.payload.tool,
         sessionId: msg.payload.sessionId,
         summary: msg.payload.summary,
+        purpose: msg.payload.purpose,
         redline: msg.payload.redline,
         expiresAt: msg.payload.expiresAt,
       };
@@ -385,7 +390,9 @@ function notifyApproval(req: PendingApproval) {
       title: req.redline
         ? 'BastionPilot — 违反红线，需二次确认'
         : 'BastionPilot — approval required',
-      message: req.redline ? `${req.redline.title}\n${req.summary}` : req.summary,
+      message: [req.redline?.title, req.purpose ? `功能：${req.purpose}` : '', req.summary]
+        .filter(Boolean)
+        .join('\n'),
     });
   } catch {
     /* notifications unavailable; the side panel still shows the banner */

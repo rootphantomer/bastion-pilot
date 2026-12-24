@@ -75,6 +75,7 @@ describe('messages', () => {
       source: 'mcp',
       tool: 'send_command',
       summary: 'command: reboot',
+      purpose: '重启或关闭主机',
       redline: {
         title: '违反红线，需二次确认',
         details: ['禁止关机重启：会中断业务，必须在指定窗口确认。'],
@@ -86,6 +87,7 @@ describe('messages', () => {
     if (parsed.ok && parsed.message.type === 'approval_request') {
       expect(parsed.message.payload.redline?.title).toBe('违反红线，需二次确认');
       expect(parsed.message.payload.redline?.details[0]).toContain('禁止关机重启');
+      expect(parsed.message.payload.purpose).toBe('重启或关闭主机');
     }
   });
 
