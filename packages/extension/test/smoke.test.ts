@@ -282,11 +282,15 @@ describe('extension removal smoke', () => {
     expect(html).toContain('id="mode-status"');
     expect(html).toContain('id="agent-mode-bar"');
     expect(html).toContain('id="agent-mode-badge"');
+    expect(html).toContain('id="panel-foot"');
     expect(html).toContain('panel-footer');
 
     const panelSource = readSource('sidepanel/main.ts');
     expect(panelSource).toContain('chrome.storage.onChanged.addListener');
     expect(panelSource).toContain("renderAgentMode(next?.agentMode)");
+    expect(panelSource).toContain('renderFooterStatus();');
+    expect(panelSource).toContain('命令由你手工执行，工具调用仍会写入审计日志');
+    expect(panelSource).toContain('工具操作会经过审批并写入审计日志');
   });
 
   it('keeps approvals and live shared context while dropping panel chat and history', () => {
