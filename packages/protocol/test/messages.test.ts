@@ -152,4 +152,23 @@ describe('messages', () => {
     });
     expect(parsed).not.toHaveProperty('internal');
   });
+
+  it('validates suggest_command params and result shapes', () => {
+    expect(
+      toolSchema('suggest_command').safeParse({
+        sessionId: 's',
+        command: 'df -h',
+        note: '查看磁盘空间',
+        timeoutMs: 120_000,
+      }).success
+    ).toBe(true);
+    expect(toolSchema('suggest_command').safeParse({ sessionId: 's' }).success).toBe(false);
+    expect(
+      toolSchema('suggest_command').safeParse({ sessionId: 's', command: 'ls\nid' }).success
+    ).toBe(false);
+    expect(
+      toolSchema('suggest_command').safeParse({ sessionId: 's', command: 'ls', timeoutMs: 100 })
+        .success
+    ).toBe(false);
+  });
 });

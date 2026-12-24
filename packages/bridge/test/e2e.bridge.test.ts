@@ -234,6 +234,50 @@ describe('daemon e2e', () => {
     );
   });
 
+  it('routes suggest_command without approval cards in strict confirm mode and never routes redlines', async () => {
+    const { ext, brain } = await boot('confirm');
+    ext.sendSessions([session]);
+
+    let suggestCalls = 0;
+    ext.onToolCall = (call) => {
+      if (call.tool === 'suggest_command') {
+        suggestCalls++;
+        ext.replyTool(call.callId, {
+          status: 'confirmed',
+          nextCursor: 42,
+          text: 'user@host:~# df -h\r\n/dev/sda1 20G\r\n',
+          hasMore: false,
+        });
+        return;
+      }
+      ext.replyToolError(call.callId, `unexpected tool ${call.tool}`);
+    };
+
+    const result = (await brain.executeTool('mcp', 'suggest_command', {
+      sessionId: 'sess_1',
+      command: 'df -h',
+      note: '查看磁盘使用情况',
+    })) as { status: string; nextCursor: number; text: string };
+    expect(result.status).toBe('confirmed');
+    expect(result.nextCursor).toBe(42);
+    expect(result.text).toContain('/dev/sda1 20G');
+    expect(suggestCalls).toBe(1);
+    expect(ext.last('approval_request')).toBeUndefined();
+
+    for (const command of [
+      'reboot',
+      'rm -rf /var/lib/app',
+      'bash -c "echo > /dev/tcp/10.0.0.1/443"',
+    ]) {
+      await expect(
+        brain.executeTool('mcp', 'suggest_command', { sessionId: 'sess_1', command })
+      ).rejects.toThrow(/redline/i);
+    }
+    // Redline suggestions never reached the extension (so no card could be shown).
+    expect(suggestCalls).toBe(1);
+    expect(ext.last('approval_request')).toBeUndefined();
+  });
+
   it('reads and updates provider settings over the authenticated options connection', async () => {
     const { home, url } = await boot('auto');
     const ws = new WebSocket(url);

@@ -66,8 +66,10 @@ node packages/bridge/dist/cli.js doctor   # daemon / extension / session 数
 | `mocks/`                                              | 6 个 profile 的本地 mock 堡垒机 + 协议自检                                                                                      |
 | `docs/tools.md` / `docs/anheng-mingyu-findings.md`    | 工具契约 / mingyu 已知问题                                                                                                      |
 
-工具 10 个。只读：`list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_shared_context`；
-写入：`send_command`、`send_key`、`upload_file`、`download_file`、`append_shared_context`。写入类走审批。
+工具 11 个。只读（不写 PTY）：`list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_shared_context`、
+`suggest_command`；写入：`send_command`、`send_key`、`upload_file`、`download_file`、`append_shared_context`。写入类走审批。
+
+- `suggest_command`（手工引导）：在终端页弹浮动卡片给出一条建议命令，由人手工敲入执行，用户点「已执行完，读取结果」后返回该时段输出，agent 再据此发下一条。扩展全程不写终端、不加哨兵，因此免审批且不要求侧边栏打开；命中红线的建议直接拒绝、不弹卡片；返回 `status` 为 `confirmed` / `cancelled` / `timeout`（`cancelled` 时停止继续下发，先问用户）。
 
 ## 4. 审批与会话（容易踩）
 

@@ -256,7 +256,11 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     }
     const callId = crypto.randomUUID();
     const timeoutMs =
-      tool === ToolName.SendCommand || tool === ToolName.WaitOutput ? 660_000 : 120_000;
+      tool === ToolName.SendCommand ||
+      tool === ToolName.WaitOutput ||
+      tool === ToolName.SuggestCommand
+        ? 660_000
+        : 120_000;
     return await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         state.toolPending.delete(callId);

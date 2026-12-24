@@ -5,6 +5,7 @@ import { REDLINE_TOOL_NOTE } from './redlines.js';
 export const ToolName = {
   ListSessions: 'list_sessions',
   SendCommand: 'send_command',
+  SuggestCommand: 'suggest_command',
   ReadOutput: 'read_output',
   WaitOutput: 'wait_output',
   SendKey: 'send_key',
@@ -75,6 +76,41 @@ export const SendCommandParams = z.object({
         'into an interactive dialog (y/n confirmations, pager prompts).'
     ),
   purpose: approvalPurpose,
+});
+
+export const SuggestCommandParams = z.object({
+  sessionId,
+  command: z
+    .string()
+    .min(1)
+    .max(4_000)
+    .refine((value) => !/[\r\n]/.test(value), {
+      message: 'command must be one line; chain steps with && or ;',
+    })
+    .refine((value) => !/```/.test(value), {
+      message: 'command must not contain Markdown code fences',
+    })
+    .describe(
+      'One shell command for the HUMAN to type and run manually in the bastion terminal. ' +
+        'Shown on a floating card in the terminal page; never typed by BastionPilot.'
+    ),
+  note: z
+    .string()
+    .max(500)
+    .optional()
+    .describe(
+      'Optional short Chinese explanation shown on the card: why this command, what output to expect, ' +
+        'and impact/rollback context. Never put passwords, tokens or verification codes here.'
+    ),
+  timeoutMs: z
+    .number()
+    .int()
+    .min(5_000)
+    .max(600_000)
+    .optional()
+    .describe(
+      'How long to keep the card waiting for the user to confirm completion (default 180000, max 600000).'
+    ),
 });
 
 export const ReadOutputParams = z.object({
@@ -241,6 +277,24 @@ export const SendCommandResult = z.object({
   hasMore: z.boolean(),
 });
 
+export const SuggestCommandResult = z.object({
+  status: z
+    .enum(['confirmed', 'cancelled', 'timeout'])
+    .describe(
+      'confirmed = user clicked "已执行完，读取结果" after running it; ' +
+        'cancelled = user clicked "结束引导" (stop suggesting commands and ask the user); ' +
+        'timeout = user did not confirm within timeoutMs (text may be incomplete).'
+    ),
+  nextCursor: z.number(),
+  text: z
+    .string()
+    .describe(
+      'Terminal text rendered after the suggestion was shown (includes echoed command and prompts; ' +
+        'no sentinel is attached, so exitCode is unknown. Password input has no echo and is not included).'
+    ),
+  hasMore: z.boolean(),
+});
+
 export const ReadOutputResult = z.object({
   text: z.string(),
   nextCursor: z.number(),
@@ -314,6 +368,24 @@ export const TOOLS: ToolDescriptor[] = [
       'password guessing), destructive deletes/formats, shutdown/reboot, bulk kills, firewall ' +
       'resets, or curl|bash. Ask the human for passwords or verification codes.',
     shape: SendCommandParams.shape,
+  },
+  {
+    name: ToolName.SuggestCommand,
+    title: 'Suggest a command for the user to type manually',
+    description:
+      'Manual-guided mode: show ONE suggested command on a floating card in the bastion terminal page ' +
+      'and wait for the HUMAN to type and execute it themselves. BastionPilot never writes to the ' +
+      'terminal socket or DOM, so this needs NO approval prompt and works even when the side panel is closed. ' +
+      'It resolves after the user clicks "已执行完，读取结果" on the card and returns the terminal output ' +
+      'captured since the card appeared. Loop by calling suggest_command once per step: analyze `text`, ' +
+      'then send the next single command. Never auto-repeat cards after "timeout"; if status is "cancelled", ' +
+      'stop suggesting and ask the user. Manual commands have no sentinel/exitCode (suggest `echo $?` when ' +
+      'exit status matters). Let the human type passwords/sudo credentials themselves — never include ' +
+      'secrets in command or note. Commands hitting ops redlines are REJECTED and never shown on a card: ' +
+      'do not suggest EDR-triggering probes (/dev/tcp, openssl s_client, nc/nmap), destructive deletes, ' +
+      'shutdown/reboot, security-agent stops or curl|bash; choose non-redline alternatives.' +
+      AUDIT_WARNING,
+    shape: SuggestCommandParams.shape,
   },
   {
     name: ToolName.ReadOutput,

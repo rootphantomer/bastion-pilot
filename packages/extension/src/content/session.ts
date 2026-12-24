@@ -63,6 +63,18 @@ export interface WaitOutputResult {
   hasMore: boolean;
 }
 
+export interface ManualCommandResult {
+  status: 'confirmed' | 'cancelled' | 'timeout';
+  nextCursor: number;
+  text: string;
+  hasMore: boolean;
+}
+
+export interface ManualCommandHooks {
+  onStart?: () => void;
+  onSettle?: () => void;
+}
+
 interface SentinelWaiter {
   nonce: string;
   regex: RegExp;
@@ -100,6 +112,11 @@ export class TerminalSession {
   /** Commands execute one at a time, in the order they were requested. */
   private queueTail: Promise<void> = Promise.resolve();
   private queuedCount = 0;
+  /** Manual suggestions also run one card at a time, in FIFO order. */
+  private manualQueueTail: Promise<void> = Promise.resolve();
+  private manualPending: {
+    settle: (status: ManualCommandResult['status']) => void;
+  } | null = null;
 
   constructor(
     readonly socketId: string,
@@ -362,6 +379,78 @@ export class TerminalSession {
       return this.buildResult(cursorBefore, 'completed', exitCode, command);
     }
     return this.buildResult(cursorBefore, raced, null, command);
+  }
+
+  /**
+   * Wait for the human to run a suggested command manually and click
+   * "已执行完，读取结果" on the floating card. Never writes to the PTY and never
+   * attaches a sentinel. Resolves on explicit confirm, cancel, or timeout.
+   */
+  async waitManualCommand(
+    opts: { timeoutMs?: number } = {},
+    hooks: ManualCommandHooks = {}
+  ): Promise<ManualCommandResult> {
+    const run = this.manualQueueTail.then(() => this.runManualCommand(opts, hooks));
+    this.manualQueueTail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  /** User clicked "已执行完，读取结果". Returns false when no card is pending. */
+  confirmManualCommand(): boolean {
+    if (!this.manualPending) return false;
+    this.manualPending.settle('confirmed');
+    return true;
+  }
+
+  /** User clicked "结束引导" (or the worker port dropped). */
+  cancelManualCommand(): boolean {
+    if (!this.manualPending) return false;
+    this.manualPending.settle('cancelled');
+    return true;
+  }
+
+  private async runManualCommand(
+    opts: { timeoutMs?: number },
+    hooks: ManualCommandHooks
+  ): Promise<ManualCommandResult> {
+    const timeoutMs = Math.max(50, Math.floor(opts.timeoutMs ?? 180_000));
+    const cursorBefore = this.ring.endCursor;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const status = await new Promise<ManualCommandResult['status']>((resolve) => {
+      let done = false;
+      const settle = (s: ManualCommandResult['status']) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.manualPending = null;
+        resolve(s);
+      };
+      this.manualPending = { settle };
+      timer = setTimeout(() => settle('timeout'), timeoutMs);
+      try {
+        hooks.onStart?.();
+      } catch {
+        settle('cancelled');
+      }
+    });
+    try {
+      hooks.onSettle?.();
+    } catch {
+      /* overlay cleanup must never swallow the tool result */
+    }
+    if (status === 'cancelled') {
+      return { status, nextCursor: cursorBefore, text: '', hasMore: false };
+    }
+    const result = this.readText(cursorBefore, 200_000);
+    return {
+      status,
+      nextCursor: result.nextCursor,
+      text: result.text,
+      hasMore: result.hasMore,
+    };
   }
 
   /**

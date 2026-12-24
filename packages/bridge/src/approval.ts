@@ -12,6 +12,7 @@ const READONLY_TOOLS = new Set<string>([
   ToolName.ReadOutput,
   ToolName.WaitOutput,
   ToolName.GetScreen,
+  ToolName.SuggestCommand,
 ]);
 
 export interface ApprovalPolicy {
@@ -109,6 +110,28 @@ export class ApprovalEngine {
     tool: string,
     params: Record<string, unknown>
   ): Promise<ApprovalDecision> {
+    // suggest_command never writes to the terminal (the human types it by hand),
+    // so it needs no approval prompt. Redline suggestions are still refused
+    // outright — they are never shown on a card. Command redline rules are
+    // scoped to send_command, so evaluate the suggested command as send_command.
+    if (tool === ToolName.SuggestCommand) {
+      const findings = inspectRedlines(ToolName.SendCommand, params);
+      if (findings.length > 0) {
+        const redline = toRedlineWarning(findings);
+        return {
+          approved: false,
+          reason:
+            'suggested command hits ops redlines and was not shown to the user: ' +
+            (redline?.details.join('；') ?? ''),
+          redlineIds: findings.map((f) => f.id),
+        };
+      }
+      return {
+        approved: true,
+        reason: 'manual command suggestion (never writes to the terminal)',
+      };
+    }
+
     // Reading already-rendered terminal state cannot change the server. It is
     // intentionally approval-free; commands, keystrokes and file transfers
     // still require an explicit decision in the strict product policy.

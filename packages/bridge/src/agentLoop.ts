@@ -43,6 +43,7 @@ Rules:
 - Always call list_sessions first and pick the session matching the host the user means.
 - Prefer read-only commands (cat, grep, df, ps, systemctl status) before mutating ones.
 - One logical command per send_command call; chain with && or ; if needed.
+- When the user wants to type commands by hand themselves (手工模式 / 我自己敲命令), call suggest_command once per step instead of send_command: the user runs it manually and you get the output back. Never send_command while the user is in manual-guided mode.
 - Read the output carefully before acting. If a command is still streaming, use wait_output or read_output instead of re-running it.
 - Never type passwords or interactive secrets. If a command prompts for credentials, abort with send_key ctrl+c and ask the user to handle authentication themselves.
 - Abort runaway commands with send_key ctrl+c instead of opening new sessions.

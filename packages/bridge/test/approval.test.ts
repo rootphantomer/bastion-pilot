@@ -52,6 +52,37 @@ describe('ApprovalEngine', () => {
     }
   });
 
+  it('allows non-redline suggest_command in strict confirm mode without asking the gate', async () => {
+    gateCalls = [];
+    const e = engine('confirm', async () => {
+      throw new Error('gate must not be called for suggest_command');
+    });
+    const d = await e.check('mcp', 'suggest_command', {
+      sessionId: 's',
+      command: 'ls -la /var/log',
+    });
+    expect(d.approved).toBe(true);
+    expect(gateCalls).toHaveLength(0);
+  });
+
+  it('rejects redline suggest_command without asking the gate or showing a card', async () => {
+    gateCalls = [];
+    const e = engine('confirm', async () => {
+      throw new Error('gate must not be called for redline suggestions');
+    });
+    for (const command of [
+      'reboot',
+      'rm -rf /tmp/data',
+      'bash -c "cat < /dev/null > /dev/tcp/10.0.0.1/443"',
+    ]) {
+      const d = await e.check('mcp', 'suggest_command', { sessionId: 's', command });
+      expect(d.approved).toBe(false);
+      expect(d.redlineIds?.length ?? 0).toBeGreaterThan(0);
+      expect(d.reason).toContain('redline');
+    }
+    expect(gateCalls).toHaveLength(0);
+  });
+
   it('auto mode allows non-redline mutating tools without asking', async () => {
     const e = engine('auto');
     const d = await e.check('agent', 'send_command', { sessionId: 's', command: 'echo hi' });

@@ -67,9 +67,15 @@ xterm.js 系的产品用通用 profile 即可。
 | 豆包工作等只能填 URL 的客户端         | `bastion-pilot mcp-http`（Streamable HTTP）             |
 | 侧边栏                                | 审批卡片（含命令功能说明）+ 本地 Agent 的只读共享上下文 |
 
-暴露给 Agent 的工具：`list_sessions`、`send_command`、`read_output`、`wait_output`、
-`send_key`、`get_screen`、`upload_file`、`download_file` —— 完整契约见
-[docs/tools.md](./docs/tools.md)。
+暴露给 Agent 的工具：`list_sessions`、`send_command`、`suggest_command`、`read_output`、
+`wait_output`、`send_key`、`get_screen`、`upload_file`、`download_file`（另有共享上下文工具
+`get_shared_context` / `append_shared_context`）—— 完整契约见 [docs/tools.md](./docs/tools.md)。
+
+手工引导模式：如果你想每条命令都自己手工敲，让 Agent 使用 `suggest_command`。它会在堡垒机
+终端页弹出一张建议命令卡片，由你手工输入执行后点「已执行完，读取结果」，Agent 拿到输出再
+给出下一条建议。扩展全程不向终端写入任何内容，因此**免审批、不要求打开侧边栏**；命中运维红
+线的建议会被直接拒绝，不会弹出卡片。遇到 sudo 或需要输入密码口令时，由你直接在终端输入，
+密码无回显、不会进入返回结果。
 
 安全机制：
 
@@ -78,7 +84,8 @@ xterm.js 系的产品用通用 profile 即可。
   显示命令的功能说明（如“执行脚本与命令”“查看文件内容”），便于确认命令用途。
 - **每次调用都留痕。** 一行 JSONL 对应一次工具调用，写在 `~/.bastion-pilot/audit/`。
 - **只读的永远只读。** `list_sessions`、`read_output`、`wait_output`、`get_screen` 永远不需要审
-  批。
+  批。`suggest_command` 也从不向终端写入（由你自己敲），同样免审批，但命中红线的建议会被拒
+  绝展示。
 - **站点访问完全 opt-in。** 插件只在你明确授权的 origin 上运行。
 - **合规轨迹不变。** 堡垒机自己的会话录像照常工作——BastionPilot 像人一样打字。
 

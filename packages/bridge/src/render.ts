@@ -5,6 +5,7 @@ import {
   ReadOutputResult,
   SendCommandResult,
   SendKeyResult,
+  SuggestCommandResult,
   ToolName,
   UploadFileResult,
   WaitOutputResult,
@@ -48,6 +49,25 @@ export function renderToolResult(tool: string, data: unknown): string {
         const output = cleanCommandOutput(r.text).trim();
         return `status: ${status}\n${output || '(no output)'}${
           r.hasMore ? `\nmore output available (cursor ${r.cursor})` : ''
+        }`;
+      }
+      case ToolName.SuggestCommand: {
+        const r = SuggestCommandResult.parse(data);
+        if (r.status === 'cancelled') {
+          return (
+            'status: cancelled — the user ended manual command guidance. ' +
+            'Do NOT suggest or run further commands; ask the user how to proceed.'
+          );
+        }
+        const header =
+          r.status === 'confirmed'
+            ? 'status: confirmed — the user ran the suggested command manually and clicked done ' +
+              '(manual commands have no sentinel, so exitCode is unknown; output includes echoed command and prompt)'
+            : 'status: timeout — the user did not click done before timeoutMs elapsed; output below may be incomplete. ' +
+              'Do NOT push the same card again in a loop; ask the user for progress or retry with a longer timeoutMs.';
+        const output = cleanCommandOutput(r.text).trim();
+        return `${header}\n${output || '(no terminal output captured)'}${
+          r.hasMore ? `\nmore output available (cursor ${r.nextCursor})` : ''
         }`;
       }
       case ToolName.ReadOutput: {

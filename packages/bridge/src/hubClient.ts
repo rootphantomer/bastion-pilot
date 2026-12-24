@@ -30,7 +30,11 @@ interface PendingCall {
   timer: NodeJS.Timeout;
 }
 
-const LONG_TOOLS = new Set<string>([ToolName.SendCommand, ToolName.WaitOutput]);
+const LONG_TOOLS = new Set<string>([
+  ToolName.SendCommand,
+  ToolName.WaitOutput,
+  ToolName.SuggestCommand,
+]);
 const TOOL_TIMEOUT_MS = 120_000;
 const LONG_TOOL_TIMEOUT_MS = 660_000;
 

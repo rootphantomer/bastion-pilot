@@ -80,10 +80,16 @@ V2.0 ship built in; anything xterm.js-based works with the generic profile.
 | Doubao Work / URL-only clients       | `bastion-pilot mcp-http` (Streamable HTTP)               |
 | Side panel                           | approvals with command purpose, read-only shared context |
 
-Tools exposed to agents: `list_sessions`, `send_command`, `read_output`, `wait_output`,
-`send_key`, `get_screen`, `upload_file`, `download_file` — see
+Tools exposed to agents: `list_sessions`, `send_command`, `suggest_command`, `read_output`,
+`wait_output`, `send_key`, `get_screen`, `upload_file`, `download_file` (plus
+`get_shared_context` / `append_shared_context`) — see
 [docs/tools.md](./docs/tools.md) for the full contract. Every tool result is also appended to
 per-session transcripts for post-incident review (`bastion-pilot transcripts`).
+
+Manual-guided mode: when you want to type every command yourself, ask the agent to use
+`suggest_command` — it shows one command on a card in the terminal page, never types anything into
+the terminal, needs no approval prompt, and returns the output after you click
+**已执行完，读取结果**. Suggestions hitting ops redlines are rejected and never shown.
 
 Safety rails:
 
@@ -96,7 +102,8 @@ Safety rails:
   deterministic one.
 - **Every call is logged locally.** One JSONL line per tool call under `~/.bastion-pilot/audit/`.
 - **Read-only stays read-only.** `list_sessions`, `read_output`, `wait_output`, `get_screen`
-  never require approval.
+  never require approval. `suggest_command` also never writes to the terminal (you type it
+  yourself), so it needs no approval either — except that redline suggestions are refused.
 - **Sites are opt-in.** The extension only runs on origins you explicitly grant in its options.
 - **Your compliance story is unchanged.** The bastion's own session recording keeps recording —
   BastionPilot types like a human.

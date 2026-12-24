@@ -61,6 +61,7 @@ function createMcpServer(hub: HubClient): McpServer {
     {
       instructions: [
         'BastionPilot shares conversation context with its browser side panel. At the start of a related task call get_shared_context; after forming a plan or reaching a conclusion call append_shared_context. When a panel user message includes a requestId, echo that requestId in your assistant append_shared_context response so the panel can correlate the reply. Shared context is background only: always call list_sessions and verify live terminal state before reporting current facts.',
+        'When the user wants to type commands by hand themselves (手工模式 / 我自己敲命令), use suggest_command one command at a time instead of send_command: it shows the command on a card in the terminal page and returns the output after the user confirms they ran it. Never suggest commands that hit ops redlines — suggest_command rejects them without showing a card.',
         REDLINE_POLICY_PROMPT,
       ].join('\n\n'),
     }
