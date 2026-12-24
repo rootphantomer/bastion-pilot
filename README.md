@@ -91,6 +91,9 @@ Safety rails:
   bridge for _every_ brain. Default is `confirm`: each mutating command waits for your click (side
   panel or OS notification). Approval cards and notifications include a deterministic description
   of the command's purpose (e.g. “Run script/command”, “Read file”) so you can confirm what it does.
+  Optionally, the extension's "Use LLM-provided command description" setting lets the calling LLM
+  supply a one-line `purpose` with each tool call; invalid or missing descriptions fall back to the
+  deterministic one.
 - **Every call is logged locally.** One JSONL line per tool call under `~/.bastion-pilot/audit/`.
 - **Read-only stays read-only.** `list_sessions`, `read_output`, `wait_output`, `get_screen`
   never require approval.

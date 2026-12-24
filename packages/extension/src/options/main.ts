@@ -23,6 +23,7 @@ interface Settings {
   hiddenSentinel?: boolean;
   humanTyping?: boolean;
   humanTypingDelayMs?: number;
+  llmPurpose?: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -32,6 +33,7 @@ const DEFAULTS: Settings = {
   hiddenSentinel: false,
   humanTyping: false,
   humanTypingDelayMs: DEFAULT_HUMAN_TYPING_DELAY_MS,
+  llmPurpose: false,
 };
 
 const urlInput = document.getElementById('daemon-url') as HTMLInputElement;
@@ -49,6 +51,8 @@ const sentinelResult = document.getElementById('sentinel-result') as HTMLElement
 const humanTypingInput = document.getElementById('human-typing') as HTMLInputElement;
 const humanTypingDelayInput = document.getElementById('human-typing-delay') as HTMLInputElement;
 const humanTypingResult = document.getElementById('human-typing-result') as HTMLElement;
+const llmPurposeInput = document.getElementById('llm-purpose') as HTMLInputElement;
+const llmPurposeResult = document.getElementById('llm-purpose-result') as HTMLElement;
 document.querySelector('.ver')!.textContent = `v${chrome.runtime.getManifest().version}`;
 
 let settings: Settings = { ...DEFAULTS };
@@ -67,6 +71,7 @@ async function load() {
   humanTypingDelayInput.value = String(
     Math.round((settings.humanTypingDelayMs ?? DEFAULT_HUMAN_TYPING_DELAY_MS) / 1_000)
   );
+  llmPurposeInput.checked = settings.llmPurpose === true;
   renderSites();
 }
 
@@ -152,6 +157,22 @@ function saveHumanTypingSettings() {
 
 humanTypingInput.addEventListener('change', saveHumanTypingSettings);
 humanTypingDelayInput.addEventListener('change', saveHumanTypingSettings);
+
+llmPurposeInput.addEventListener('change', () => {
+  settings.llmPurpose = llmPurposeInput.checked;
+  llmPurposeResult.textContent = '正在保存…';
+  llmPurposeResult.className = 'result';
+  chrome.storage.sync
+    .set({ [SETTINGS_KEY]: settings })
+    .then(() => {
+      llmPurposeResult.textContent = '已保存，新审批立即生效。';
+      llmPurposeResult.className = 'result ok';
+    })
+    .catch((err) => {
+      llmPurposeResult.textContent = `保存失败：${(err as Error).message}`;
+      llmPurposeResult.className = 'result err';
+    });
+});
 
 testBtn.addEventListener('click', () => {
   const url = urlInput.value.trim() || DEFAULTS.daemonUrl;

@@ -10,7 +10,8 @@ function engine(
         redline?: { title: string; details: string[] };
       }) => Promise<boolean>)
     | null = null,
-  allowlist: string[] = []
+  allowlist: string[] = [],
+  useLlmPurpose = false
 ) {
   return new ApprovalEngine(
     {
@@ -31,7 +32,8 @@ function engine(
               return approved;
             }
           )
-      : null
+      : null,
+    () => useLlmPurpose
   );
 }
 let gateCalls: string[] = [];
@@ -160,7 +162,36 @@ describe('ApprovalEngine', () => {
       received = req.purpose;
       return true;
     });
-    await e.check('mcp', 'send_command', { sessionId: 's', command: 'systemctl reload nginx' });
+    await e.check('mcp', 'send_command', {
+      sessionId: 's',
+      command: 'systemctl reload nginx',
+      purpose: '重载网关配置',
+    });
+    expect(received).toBe('平滑重载服务 nginx');
+  });
+
+  it('uses a sanitized LLM purpose when opted in and falls back when empty', async () => {
+    let received: string | undefined;
+    const e = engine(
+      'confirm',
+      async (req) => {
+        received = req.purpose;
+        return true;
+      },
+      [],
+      true
+    );
+    await e.check('mcp', 'send_command', {
+      sessionId: 's',
+      command: 'systemctl reload nginx',
+      purpose: '  重载网关\n配置  ',
+    });
+    expect(received).toBe('重载网关 配置');
+    await e.check('mcp', 'send_command', {
+      sessionId: 's',
+      command: 'systemctl reload nginx',
+      purpose: '   ',
+    });
     expect(received).toBe('平滑重载服务 nginx');
   });
 

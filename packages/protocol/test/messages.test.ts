@@ -91,6 +91,43 @@ describe('messages', () => {
     }
   });
 
+  it('round-trips the extension llmPurpose setting in hello', () => {
+    const env = makeEnvelope('hello', {
+      token: '12345678',
+      role: 'extension',
+      llmPurpose: true,
+    });
+    const parsed = parseClientMessage(env);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.message.type === 'hello') {
+      expect(parsed.message.payload.llmPurpose).toBe(true);
+    }
+  });
+
+  it('keeps LLM-supplied purpose on mutating tool schemas', () => {
+    expect(
+      toolSchema('send_command').safeParse({
+        sessionId: 's',
+        command: 'ls',
+        purpose: '查看目录',
+      }).data
+    ).toHaveProperty('purpose', '查看目录');
+    expect(
+      toolSchema('send_key').safeParse({
+        sessionId: 's',
+        key: 'ctrl+c',
+        purpose: '中止命令',
+      }).data
+    ).toHaveProperty('purpose', '中止命令');
+    expect(
+      toolSchema('send_command').safeParse({
+        sessionId: 's',
+        command: 'ls',
+        purpose: 'x'.repeat(161),
+      }).success
+    ).toBe(false);
+  });
+
   it('validates every tool schema accepts a minimal call and rejects garbage', () => {
     for (const name of TOOL_NAMES) {
       const schema = toolSchema(name);

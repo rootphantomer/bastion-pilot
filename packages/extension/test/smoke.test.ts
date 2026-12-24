@@ -206,6 +206,27 @@ describe('extension removal smoke', () => {
     expect(daemon).toMatch(/humanTyping:\s*msg\.payload\.humanTyping === true/);
   });
 
+  it('offers an opt-in toggle for LLM-provided command purposes', () => {
+    const html = readStatic('options.html');
+    expect(html).toContain('id="llm-purpose"');
+    expect(html).toContain('使用 LLM 提供的命令说明');
+    expect(html).toContain('默认关闭');
+
+    const options = readSource('options/main.ts');
+    expect(options).toContain("getElementById('llm-purpose')");
+    expect(options).toMatch(/llmPurpose:\s*false/);
+
+    const worker = readSource('background/service-worker.ts');
+    expect(worker).toMatch(/llmPurpose:\s*settings\.llmPurpose === true/);
+
+    const daemon = fs.readFileSync(
+      new URL('../../bridge/src/daemon.ts', import.meta.url),
+      'utf8'
+    );
+    expect(daemon).toMatch(/llmPurpose:\s*msg\.payload\.llmPurpose === true/);
+    expect(daemon).toContain('() => state.extension?.llmPurpose === true');
+  });
+
   it('auto-pairs the token from the local daemon', () => {
     const html = readStatic('options.html');
     expect(html).toContain('id="pair-btn"');

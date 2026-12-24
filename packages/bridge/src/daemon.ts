@@ -40,6 +40,7 @@ interface Conn {
   lastPong: number;
   sessionIds: Set<string>;
   humanTyping?: boolean;
+  llmPurpose?: boolean;
 }
 
 export interface DaemonOptions {
@@ -158,33 +159,37 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     for (const ext of extensionConns()) sendTo(ext, 'shared_context_event', event);
   });
 
-  const approvalEngine = new ApprovalEngine(config.approval, async (req) => {
-    const ext = state.extension;
-    if (!ext) {
-      log.warn('approval requested but no extension is connected — denying');
-      return false;
-    }
-    return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(
-        () => finishApproval(req.requestId, 'expired'),
-        Math.max(1_000, req.expiresAt - Date.now())
-      );
-      state.approvals.set(req.requestId, {
-        resolve,
-        timer,
-        request: {
-          requestId: req.requestId,
-          source: req.source,
-          tool: req.tool,
-          ...(req.sessionId ? { sessionId: req.sessionId } : {}),
-          summary: req.summary,
-          ...(req.purpose ? { purpose: req.purpose } : {}),
-          requestedAt: Date.now(),
-        },
+  const approvalEngine = new ApprovalEngine(
+    config.approval,
+    async (req) => {
+      const ext = state.extension;
+      if (!ext) {
+        log.warn('approval requested but no extension is connected — denying');
+        return false;
+      }
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(
+          () => finishApproval(req.requestId, 'expired'),
+          Math.max(1_000, req.expiresAt - Date.now())
+        );
+        state.approvals.set(req.requestId, {
+          resolve,
+          timer,
+          request: {
+            requestId: req.requestId,
+            source: req.source,
+            tool: req.tool,
+            ...(req.sessionId ? { sessionId: req.sessionId } : {}),
+            summary: req.summary,
+            ...(req.purpose ? { purpose: req.purpose } : {}),
+            requestedAt: Date.now(),
+          },
+        });
+        ext.ws.send(JSON.stringify(makeEnvelope('approval_request', req)));
       });
-      ext.ws.send(JSON.stringify(makeEnvelope('approval_request', req)));
-    });
-  });
+    },
+    () => state.extension?.llmPurpose === true
+  );
 
   const pickExtension = (sessionId?: string): Conn | null => {
     const exts = extensionConns();
@@ -671,6 +676,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
           conversationId: msg.payload.conversationId,
           label: msg.payload.label,
           humanTyping: msg.payload.humanTyping === true,
+          llmPurpose: msg.payload.llmPurpose === true,
           connectedAt: Date.now(),
         };
         state.conns.set(conn.id, conn);

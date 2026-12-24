@@ -90,8 +90,20 @@
           审批与审计由本地服务统一控制。默认严格模式会在每条终端命令、按键和文件操作前
           显示审批卡片；未批准或超时都会拒绝执行。高级用户可在
           <code>~/.bastion-pilot/config.json</code> 中显式关闭
-          <code>approval.requireUserApproval</code>。
+           <code>approval.requireUserApproval</code>。
         </p>
+        <label class="toggle-row">
+          <input id="llm-purpose" type="checkbox" />
+          <span>
+            <strong>使用 LLM 提供的命令说明</strong>
+            <small>
+              默认关闭，使用本地确定性命令说明。开启后，审批卡片与系统通知优先显示调用方
+              LLM 随工具调用附带的 <code>purpose</code> 一句话说明；LLM 未提供或内容无效时
+              自动回退到本地说明。修改后立即生效，说明仅作展示，不改变审批与审计规则。
+            </small>
+          </span>
+        </label>
+        <p id="llm-purpose-result" class="result"></p>
       </section>
 
       <section class="agent-card">
