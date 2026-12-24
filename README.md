@@ -63,7 +63,10 @@ situations.
 **Pacing can look human.** The extension settings can add a fixed wait after approval and before
 every `send_command` is typed (including the first), with a live countdown in the side panel and on
 the terminal page. Commands are consumed one at a time in approval order (FIFO); `send_key`,
-read-only tools and internal file-transfer staging commands are exempt.
+read-only tools and internal file-transfer staging commands are exempt. With human-typing pacing
+enabled, an AI-issued `send_command` may contain at most 2 shell connectors (`&&`, `||`, `;`, `|`,
+`&`, newline each count as 1; quoted and escaped characters do not count); exceeding the limit is
+rejected immediately with the reason returned to the agent.
 
 **Products reduce to thin profiles.** WebSocket transport is universal; framing (raw / JSON /
 base64 / Guacamole) and DOM hints live in declarative site profiles. JumpServer and Anheng Mingyu
@@ -71,11 +74,11 @@ V2.0 ship built in; anything xterm.js-based works with the generic profile.
 
 ## What you get
 
-| Brain                                | How to connect                                                     |
-| ------------------------------------ | ------------------------------------------------------------------ |
-| Claude Code / Codex / any MCP client | `bastion-pilot mcp` (stdio) — recommended                          |
-| Doubao Work / URL-only clients       | `bastion-pilot mcp-http` (Streamable HTTP)                         |
-| Side panel                           | approvals, per-terminal approval history, read-only shared context |
+| Brain                                | How to connect                                           |
+| ------------------------------------ | -------------------------------------------------------- |
+| Claude Code / Codex / any MCP client | `bastion-pilot mcp` (stdio) — recommended                |
+| Doubao Work / URL-only clients       | `bastion-pilot mcp-http` (Streamable HTTP)               |
+| Side panel                           | approvals with command purpose, read-only shared context |
 
 Tools exposed to agents: `list_sessions`, `send_command`, `read_output`, `wait_output`,
 `send_key`, `get_screen`, `upload_file`, `download_file` — see
@@ -86,7 +89,8 @@ Safety rails:
 
 - **Approval is universal.** Modes `auto` / `confirm` / `readonly` + allowlist are enforced on the
   bridge for _every_ brain. Default is `confirm`: each mutating command waits for your click (side
-  panel or OS notification).
+  panel or OS notification). Approval cards and notifications include a deterministic description
+  of the command's purpose (e.g. “Run script/command”, “Read file”) so you can confirm what it does.
 - **Every call is logged locally.** One JSONL line per tool call under `~/.bastion-pilot/audit/`.
 - **Read-only stays read-only.** `list_sessions`, `read_output`, `wait_output`, `get_screen`
   never require approval.
@@ -206,14 +210,14 @@ and the optional human-like command delay. The extension stores no remote AI pro
 
 ## Troubleshooting
 
-| Symptom                                    | Fix                                                                                                                              |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Symptom                                    | Fix                                                                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `doctor` says extension not connected      | Is the daemon running and `init` done? Click **Auto-pair** in options (or paste the token manually), then click the toolbar icon to wake the service worker. |
-| Tool calls fail with "no terminal session" | Open the bastion terminal tab _after_ granting the site (or reload it). Check the origin was granted in options.                 |
-| Garbled output                             | Your product frames the PTY as JSON/base64 — duplicate a profile and set `framer.type`, then select it in the options page.      |
-| Agent types but nothing happens            | Some products intercept keystrokes client-side; try `inputMode: "dom"` in a custom profile.                                      |
-| Long commands "time out"                   | They don't fail — pass a larger `waitMs`, or let the agent use `read_output`/`wait_output` with the returned cursor.             |
-| Approval never appears                     | The daemon sends it to the extension; check the side panel and OS notifications, and confirm only one browser profile is paired. |
+| Tool calls fail with "no terminal session" | Open the bastion terminal tab _after_ granting the site (or reload it). Check the origin was granted in options.                                             |
+| Garbled output                             | Your product frames the PTY as JSON/base64 — duplicate a profile and set `framer.type`, then select it in the options page.                                  |
+| Agent types but nothing happens            | Some products intercept keystrokes client-side; try `inputMode: "dom"` in a custom profile.                                                                  |
+| Long commands "time out"                   | They don't fail — pass a larger `waitMs`, or let the agent use `read_output`/`wait_output` with the returned cursor.                                         |
+| Approval never appears                     | The daemon sends it to the extension; check the side panel and OS notifications, and confirm only one browser profile is paired.                             |
 
 ## Development
 
