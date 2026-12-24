@@ -294,6 +294,12 @@ describe('extension removal smoke', () => {
     expect(panelSource).toContain('工具操作会经过审批并写入审计日志');
     expect(panelSource).toContain('只在终端页给出建议命令、由你手工敲入');
     expect(panelSource).toContain('在命令执行前显示审批卡片');
+    expect(panelSource).toContain("!initialModeLoaded || currentAgentMode === 'manual'");
+    expect(panelSource).toContain('renderApprovals(lastState?.approvals ?? []);');
+
+    // Static markup is painted before chrome.storage resolves: keep it free of approval-only words.
+    const staticText = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+    expect(staticText).not.toMatch(/审批|批准/);
   });
 
   it('keeps approvals and live shared context while dropping panel chat and history', () => {

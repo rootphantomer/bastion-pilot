@@ -72,6 +72,7 @@ const pacingSkipBtn = document.getElementById('pacing-skip')!;
 
 let agentConnected = false;
 let currentAgentMode: 'approval' | 'manual' = 'approval';
+let initialModeLoaded = false;
 let lastState: StateMessage | null = null;
 let selectedSessionId = '';
 
@@ -149,7 +150,7 @@ function hidePacing() {
  * wait, so queued commands are shown in the order they will be consumed.
  */
 function renderPacing(event: PacingEvent) {
-  if (event.status === 'idle') {
+  if (currentAgentMode === 'manual' || event.status === 'idle') {
     hidePacing();
     return;
   }
@@ -190,6 +191,7 @@ function toolLabel(tool: string): string {
 
 function renderApprovals(approvals: StateMessage['approvals']) {
   approvalsEl.textContent = '';
+  if (!initialModeLoaded || currentAgentMode === 'manual') return;
   for (const approval of approvals) {
     const div = document.createElement('div');
     div.className = approval.redline ? 'approval redline' : 'approval';
@@ -234,6 +236,11 @@ function renderApprovals(approvals: StateMessage['approvals']) {
 }
 
 function renderFooterStatus() {
+  if (!initialModeLoaded) {
+    panelFootEl.textContent = '所有工具调用都会写入审计日志';
+    setActivity('就绪');
+    return;
+  }
   const manual = currentAgentMode === 'manual';
   panelFootEl.textContent = manual
     ? '命令由你手工执行，工具调用仍会写入审计日志'
@@ -336,17 +343,27 @@ function renderAgentMode(value: unknown) {
   emptyModeDescText.textContent = manual
     ? '只在终端页给出建议命令、由你手工敲入，这里显示 Agent 的共享上下文。'
     : '在命令执行前显示审批卡片，并在这里显示 Agent 的共享上下文。';
+  renderApprovals(lastState?.approvals ?? []);
+  if (manual) hidePacing();
   renderFooterStatus();
 }
 
-void chrome.storage.sync.get(SETTINGS_KEY).then((stored) => {
-  const settings = stored[SETTINGS_KEY] as { agentMode?: unknown } | undefined;
-  renderAgentMode(settings?.agentMode);
-});
+void chrome.storage.sync
+  .get(SETTINGS_KEY)
+  .then((stored) => {
+    const settings = stored[SETTINGS_KEY] as { agentMode?: unknown } | undefined;
+    initialModeLoaded = true;
+    renderAgentMode(settings?.agentMode);
+  })
+  .catch(() => {
+    initialModeLoaded = true;
+    renderAgentMode('approval');
+  });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' && changes[SETTINGS_KEY]) {
     const next = changes[SETTINGS_KEY].newValue as { agentMode?: unknown } | undefined;
+    initialModeLoaded = true;
     renderAgentMode(next?.agentMode);
   }
 });
