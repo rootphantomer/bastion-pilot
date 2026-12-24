@@ -72,6 +72,7 @@
             <small>
               默认关闭。开启后，每条
               <code>send_command</code> 在敲入终端前固定等待一段时间（含首条），
+              且 AI 发起的单条命令最多允许 2 个连接符（<code>&&</code>、<code>||</code>、<code>;</code>、<code>|</code>、<code>&amp;</code>、换行，超过直接拒绝）；
               <code>send_key</code> 和只读工具不受影响。修改后立即生效。
             </small>
           </span>

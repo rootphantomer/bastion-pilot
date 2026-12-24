@@ -6,6 +6,7 @@ function engine(
   gate:
     | ((req: {
         summary: string;
+        purpose?: string;
         redline?: { title: string; details: string[] };
       }) => Promise<boolean>)
     | null = null,
@@ -20,7 +21,11 @@ function engine(
     },
     gate
       ? async (req) =>
-          gate({ summary: req.summary, ...(req.redline ? { redline: req.redline } : {}) }).then(
+          gate({
+            summary: req.summary,
+            purpose: req.purpose,
+            ...(req.redline ? { redline: req.redline } : {}),
+          }).then(
             (approved) => {
               gateCalls.push(req.summary);
               return approved;
@@ -147,6 +152,16 @@ describe('ApprovalEngine', () => {
     const d = await e.check('mcp', 'send_command', { sessionId: 's', command: 'echo hi' });
     expect(d.approved).toBe(true);
     expect(clear).toHaveBeenCalled();
+  });
+
+  it('passes the deterministic command purpose to the approval gate', async () => {
+    let received: string | undefined;
+    const e = engine('confirm', async (req) => {
+      received = req.purpose;
+      return true;
+    });
+    await e.check('mcp', 'send_command', { sessionId: 's', command: 'systemctl reload nginx' });
+    expect(received).toBe('平滑重载服务 nginx');
   });
 
   it('summarizes tool calls for humans', () => {

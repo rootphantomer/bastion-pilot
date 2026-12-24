@@ -34,6 +34,8 @@ export const HelloPayload = z.object({
   agentId: z.string().min(1).optional(),
   conversationId: z.string().min(1).optional(),
   label: z.string().min(1).max(120).optional(),
+  /** Extension setting: human-typing pacing is enabled. */
+  humanTyping: z.boolean().optional(),
 });
 
 export const LocalAgentInfoSchema = z.object({
@@ -432,6 +434,8 @@ export const DaemonMessage = z.discriminatedUnion('type', [
       tool: z.string(),
       sessionId: z.string().optional(),
       summary: z.string(),
+      /** Human-readable description of what the tool call does (deterministic, local). */
+      purpose: z.string().optional(),
       redline: RedlineWarningSchema.optional(),
       expiresAt: z.number(),
     }),

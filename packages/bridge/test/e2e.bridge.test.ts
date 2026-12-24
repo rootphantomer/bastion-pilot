@@ -39,12 +39,18 @@ class FakeExtension {
   onApprovalRequest?: (req: { requestId: string; summary: string }) => void;
   readonly welcome: Promise<void>;
 
-  constructor(url: string) {
+  constructor(url: string, opts: { humanTyping?: boolean } = {}) {
     this.ws = new WebSocket(url);
     this.welcome = new Promise<void>((resolve, reject) => {
       this.ws.on('error', reject);
       this.ws.on('open', () => {
-        this.send('hello', { token: TOKEN, role: 'extension', name: 'fake-ext', version: '0' });
+        this.send('hello', {
+          token: TOKEN,
+          role: 'extension',
+          name: 'fake-ext',
+          version: '0',
+          humanTyping: opts.humanTyping === true,
+        });
       });
       this.ws.on('message', (raw) => {
         const msg = JSON.parse(String(raw)) as BpMessage;
@@ -136,11 +142,14 @@ describe('daemon e2e', () => {
     cleanups.length = 0;
   });
 
-  async function boot(approvalMode: 'auto' | 'confirm' | 'readonly') {
+  async function boot(
+    approvalMode: 'auto' | 'confirm' | 'readonly',
+    opts: { humanTyping?: boolean } = {}
+  ) {
     const home = makeHome(approvalMode);
     const daemon = await startDaemon({ configHome: home });
     const url = `ws://127.0.0.1:${daemon.port}`;
-    const ext = new FakeExtension(url);
+    const ext = new FakeExtension(url, opts);
     await ext.welcome;
     const brain = new HubClient({ url, token: TOKEN, name: 'test-brain', version: '0' }, logger());
     await brain.connect();
@@ -180,6 +189,33 @@ describe('daemon e2e', () => {
     };
     expect(context.entries.at(-1)?.content).toContain('current service status');
     expect(fs.existsSync(path.join(home, 'shared-context.json'))).toBe(true);
+  });
+
+  it('rejects AI commands with more than 2 connectors when human typing is on', async () => {
+    const { ext, brain } = await boot('confirm', { humanTyping: true });
+    ext.onToolCall = (call) =>
+      ext.replyTool(call.callId, {
+        status: 'completed',
+        exitCode: 0,
+        cursor: 1,
+        text: '',
+        hasMore: false,
+      });
+    await expect(
+      brain.executeTool('mcp', 'send_command', {
+        sessionId: 'sess_1',
+        command: 'cd /tmp && ls -la && echo hi | head -1',
+      })
+    ).rejects.toThrow(/连接符/);
+    expect(ext.last('approval_request')).toBeUndefined();
+
+    ext.onApprovalRequest = (req) => ext.replyApproval(req.requestId, true);
+    await expect(
+      brain.executeTool('mcp', 'send_command', {
+        sessionId: 'sess_1',
+        command: 'cd /tmp && ls -la | head -1',
+      })
+    ).resolves.toMatchObject({ exitCode: 0 });
   });
 
   it('propagates tool errors from the browser', async () => {

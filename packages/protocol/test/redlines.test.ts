@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { REDLINE_CARD_TITLE, inspectRedlines, toRedlineWarning } from '../src/redlines.js';
+import {
+  HUMAN_TYPING_MAX_CONNECTORS,
+  REDLINE_CARD_TITLE,
+  countCommandConnectors,
+  describeCommandIntent,
+  inspectRedlines,
+  toRedlineWarning,
+} from '../src/redlines.js';
 
 function ids(tool: string, params: Record<string, unknown>): string[] {
   return inspectRedlines(tool, params).map((f) => f.id);
@@ -105,6 +112,43 @@ describe('ops redlines', () => {
     expect(warning?.title).toBe(REDLINE_CARD_TITLE);
     expect(warning?.details[0]).toContain('禁止关机重启');
     expect(toRedlineWarning([])).toBeUndefined();
+  });
+
+  it('describes the intent of commands for approval cards', () => {
+    const intent = (command: string) => describeCommandIntent('send_command', { command });
+    expect(intent('ls -la /tmp')).toBe('查看目录内容');
+    expect(intent('grep -n server_tokens /etc/nginx/nginx.conf')).toBe('检索文本内容');
+    expect(intent("sed -i 's/a/b/' /etc/app.conf")).toBe('修改文件内容（原地编辑）');
+    expect(intent('apt-get install -y libnginx-mod-http-headers-more-filter')).toBe(
+      '安装软件包 libnginx-mod-http-headers-more-filter'
+    );
+    expect(intent('systemctl reload nginx')).toBe('平滑重载服务 nginx');
+    expect(intent('nginx -t')).toBe('校验或查看 nginx 配置');
+    expect(intent('sudo systemctl reload nginx && nginx -t')).toBe(
+      '平滑重载服务 nginx；校验或查看 nginx 配置'
+    );
+    expect(intent('echo hi > /etc/motd')).toBe('输出文本；重定向写入文件');
+    expect(intent('frobnicate --now')).toBe('执行终端命令（未识别具体动作，请核对命令内容）');
+    expect(describeCommandIntent('send_key', { key: 'ctrl+c' })).toBe('发送键盘按键 ctrl+c');
+    expect(describeCommandIntent('upload_file', { remotePath: '/tmp/a.jar' })).toBe(
+      '上传文件到远端 /tmp/a.jar'
+    );
+    expect(describeCommandIntent('download_file', { remotePath: '/etc/shadow' })).toBe(
+      '从远端下载文件 /etc/shadow'
+    );
+  });
+
+  it('counts shell connectors for the human-typing limit', () => {
+    expect(HUMAN_TYPING_MAX_CONNECTORS).toBe(2);
+    expect(countCommandConnectors('ls -la')).toBe(0);
+    expect(countCommandConnectors('cd /tmp && ls')).toBe(1);
+    expect(countCommandConnectors('a || b ; c | d & e')).toBe(4);
+    expect(countCommandConnectors('a\nb')).toBe(1);
+    expect(countCommandConnectors('a && b && c')).toBe(2);
+    expect(countCommandConnectors('a &&& b')).toBe(2);
+    expect(countCommandConnectors('echo "a && b ; c"')).toBe(0);
+    expect(countCommandConnectors("echo 'a | b'")).toBe(0);
+    expect(countCommandConnectors('echo \\; ls')).toBe(0);
   });
 
   it('stays linear on hostile quoting and comment markers', () => {

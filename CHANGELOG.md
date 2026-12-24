@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.5-no-remote-ai] - 2026-12-24
+
+### 新增
+
+- 审批卡片与系统通知展示命令功能说明（如「执行脚本与命令」「查看文件内容」等），便于确认命令用途。
+- 扩展设置新增「自动配对」：填写本地 daemon 地址后可直接从 `/pair` 获取令牌，无需手动复制。
+- 开启「模拟人工」后，AI（`mcp` / `agent`）发起的 `send_command` 单条命令最多允许 2 个连接符（`&&`、`||`、`;`、`|`、`&`、换行各算 1 个，引号内和转义字符不计）；超过上限直接拒绝并把原因返回 AI，不弹审批卡片、不执行。
+
+### 变更
+
+- `AGENTS.md` 终端操作规则补充「模拟人工」下的连接符限制。
+
 ## [0.4.4-no-remote-ai] - 2026-12-19
 
 ### 修复

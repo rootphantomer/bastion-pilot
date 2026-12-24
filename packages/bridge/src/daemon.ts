@@ -6,6 +6,8 @@ import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import {
   TOOL_MAP,
   ToolName,
+  HUMAN_TYPING_MAX_CONNECTORS,
+  countCommandConnectors,
   makeEnvelope,
   parseClientMessage,
   toolSchema,
@@ -37,6 +39,7 @@ interface Conn {
   ws: WebSocket;
   lastPong: number;
   sessionIds: Set<string>;
+  humanTyping?: boolean;
 }
 
 export interface DaemonOptions {
@@ -60,6 +63,7 @@ interface ApprovalRecord {
   tool: string;
   sessionId?: string;
   summary: string;
+  purpose?: string;
   requestedAt: number;
 }
 
@@ -174,6 +178,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
           tool: req.tool,
           ...(req.sessionId ? { sessionId: req.sessionId } : {}),
           summary: req.summary,
+          ...(req.purpose ? { purpose: req.purpose } : {}),
           requestedAt: Date.now(),
         },
       });
@@ -423,6 +428,32 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
     const t0 = Date.now();
 
+    const humanTyping = pickExtension(sessionId)?.humanTyping === true;
+    if (
+      humanTyping &&
+      (source === 'mcp' || source === 'agent') &&
+      tool === ToolName.SendCommand &&
+      typeof params.command === 'string'
+    ) {
+      const connectors = countCommandConnectors(params.command);
+      if (connectors > HUMAN_TYPING_MAX_CONNECTORS) {
+        const reason =
+          `模拟人工已开启：单条命令最多 ${HUMAN_TYPING_MAX_CONNECTORS} 个连接符` +
+          `（&&、||、;、|、&、换行各算 1 个），当前 ${connectors} 个。` +
+          '请拆成多条命令逐条执行。';
+        await auditAppend({
+          ok: false,
+          error: `blocked: ${reason}`,
+          params,
+          sessionId,
+          source,
+          tool,
+          startedAt: t0,
+        });
+        throw new Error(`Blocked by approval policy: ${reason}`);
+      }
+    }
+
     const decision = await approvalEngine.check(source, tool, params);
     if (!decision.approved) {
       await auditAppend({
@@ -639,6 +670,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
           agentId: msg.payload.agentId,
           conversationId: msg.payload.conversationId,
           label: msg.payload.label,
+          humanTyping: msg.payload.humanTyping === true,
           connectedAt: Date.now(),
         };
         state.conns.set(conn.id, conn);

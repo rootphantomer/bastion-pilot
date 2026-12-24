@@ -170,6 +170,62 @@ describe('extension removal smoke', () => {
     expect(session).toContain('pacingWake');
   });
 
+  it('shows the command purpose on approval cards and system notifications', () => {
+    const panel = readSource('sidepanel/main.ts');
+    expect(panel).toMatch(/purpose\?: string/);
+    expect(panel).toContain("div.querySelector('.purpose')");
+    expect(panel).toContain('`功能：${approval.purpose}`');
+
+    const css = readStatic('sidepanel.css');
+    expect(css).toContain('.approval .purpose');
+
+    const worker = readSource('background/service-worker.ts');
+    expect(worker).toMatch(/purpose:\s*msg\.payload\.purpose/);
+    expect(worker).toContain('`功能：${req.purpose}`');
+
+    const messages = fs.readFileSync(
+      new URL('../../protocol/src/messages.ts', import.meta.url),
+      'utf8'
+    );
+    expect(messages).toMatch(/purpose:\s*z\.string\(\)\.optional\(\)/);
+  });
+
+  it('enforces the two-connector limit for AI commands when human-typing is on', () => {
+    const html = readStatic('options.html');
+    expect(html).toContain('最多允许 2 个连接符');
+
+    const worker = readSource('background/service-worker.ts');
+    expect(worker).toMatch(/humanTyping:\s*settings\.humanTyping === true/);
+
+    const daemon = fs.readFileSync(
+      new URL('../../bridge/src/daemon.ts', import.meta.url),
+      'utf8'
+    );
+    expect(daemon).toContain('countCommandConnectors');
+    expect(daemon).toContain('HUMAN_TYPING_MAX_CONNECTORS');
+    expect(daemon).toMatch(/humanTyping:\s*msg\.payload\.humanTyping === true/);
+  });
+
+  it('auto-pairs the token from the local daemon', () => {
+    const html = readStatic('options.html');
+    expect(html).toContain('id="pair-btn"');
+    expect(html).toContain('自动配对');
+
+    const options = readSource('options/main.ts');
+    expect(options).toContain('pairUrlFromDaemonUrl');
+    expect(options).toContain('x-bastion-pilot-pair');
+
+    const pairing = readSource('pairing.ts');
+    expect(pairing).toContain("url.pathname = '/pair'");
+
+    const daemon = fs.readFileSync(
+      new URL('../../bridge/src/daemon.ts', import.meta.url),
+      'utf8'
+    );
+    expect(daemon).toContain("url === '/pair'");
+    expect(daemon).toContain('x-bastion-pilot-pair');
+  });
+
   it('keeps the side panel approval-only with no chat controls', () => {
     const html = readStatic('sidepanel.html');
     expect(html).not.toMatch(

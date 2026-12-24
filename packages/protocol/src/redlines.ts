@@ -121,6 +121,48 @@ function splitSegments(command: string): string[] {
   return out.map((segment) => segment.trim()).filter(Boolean);
 }
 
+/** Max shell connectors allowed per AI-requested command when human-typing is on. */
+export const HUMAN_TYPING_MAX_CONNECTORS = 2;
+
+/**
+ * Count unquoted shell connectors: `&&`, `||`, `;`, `|`, `&` and newline each
+ * count as one. Quoted or escaped characters are ignored.
+ */
+export function countCommandConnectors(command: string): number {
+  let count = 0;
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '&' || ch === '|') {
+      count++;
+      if (command[i + 1] === ch) i++;
+      continue;
+    }
+    if (ch === ';' || ch === '\n') {
+      count++;
+      continue;
+    }
+  }
+  return count;
+}
+
 function stripQuotes(value: string): string {
   const match = /^(['"])([\s\S]*)\1$/.exec(value);
   return match ? match[2]! : value;
@@ -604,4 +646,213 @@ export function toRedlineWarning(findings: RedlineFinding[]): RedlineWarning | u
     title: REDLINE_CARD_TITLE,
     details: findings.map((finding) => `${finding.title}：${finding.detail}`),
   };
+}
+
+const INTENT_FALLBACK = '执行终端命令（未识别具体动作，请核对命令内容）';
+
+
+function describeSegment(exe: string, args: string[]): string {
+  switch (exe) {
+    case 'ls':
+      return '查看目录内容';
+    case 'cat':
+    case 'head':
+    case 'tail':
+    case 'less':
+    case 'more':
+      return '查看文件内容';
+    case 'grep':
+    case 'egrep':
+    case 'fgrep':
+    case 'rg':
+      return '检索文本内容';
+    case 'find':
+      return '查找文件';
+    case 'sed':
+      return hasFlags(args, 'i') ? '修改文件内容（原地编辑）' : '处理文本内容';
+    case 'awk':
+      return '处理文本内容';
+    case 'cp':
+      return '复制文件';
+    case 'mv':
+      return '移动或重命名文件';
+    case 'rm':
+    case 'rmdir':
+      return '删除文件或目录';
+    case 'mkdir':
+      return '创建目录';
+    case 'touch':
+      return '创建或更新时间戳文件';
+    case 'chmod':
+      return '修改文件权限';
+    case 'chown':
+      return '修改文件属主';
+    case 'chgrp':
+      return '修改文件属组';
+    case 'ln':
+      return '创建链接';
+    case 'tar':
+      return tarExtracts(args) ? '解包归档文件' : '打包归档文件';
+    case 'zip':
+      return '压缩打包文件';
+    case 'unzip':
+      return '解压归档文件';
+    case 'apt':
+    case 'apt-get':
+    case 'yum':
+    case 'dnf':
+    case 'dpkg': {
+      if (args.some((arg) => ['install', 'add', '-i'].includes(arg))) {
+        const pkg = args.find((arg) => !arg.startsWith('-') && arg !== 'install' && arg !== 'add');
+        return pkg ? `安装软件包 ${pkg}` : '安装软件包';
+      }
+      if (args.some((arg) => ['remove', 'purge', 'erase', 'uninstall', '-r'].includes(arg))) {
+        return '卸载软件包';
+      }
+      if (args.some((arg) => ['update', 'upgrade', 'dist-upgrade'].includes(arg))) {
+        return '更新软件包';
+      }
+      return '管理软件包';
+    }
+    case 'systemctl': {
+      const action = args.find((arg) => !arg.startsWith('-')) ?? '';
+      const targetArg = args.find((arg) => !arg.startsWith('-') && arg !== action) ?? '';
+      const target = targetArg.length > 40 ? targetArg.slice(0, 40) + '…' : targetArg;
+      const suffix = target ? ` ${target}` : '';
+      if (action === 'reload' || action === 'reload-or-restart') return `平滑重载服务${suffix}`;
+      if (action === 'restart') return `重启服务${suffix}`;
+      if (action === 'start') return `启动服务${suffix}`;
+      if (action === 'stop') return `停止服务${suffix}`;
+      if (action === 'status') return `查看服务状态${suffix}`;
+      if (action === 'enable' || action === 'disable') return `修改服务开机自启${suffix}`;
+      return '管理 systemd 服务';
+    }
+    case 'service': {
+      const targetArg = args.find((arg) => !arg.startsWith('-')) ?? '';
+      const target = targetArg.length > 40 ? targetArg.slice(0, 40) + '…' : targetArg;
+      return target ? `管理服务 ${target}` : '管理服务';
+    }
+    case 'nginx':
+      return args.includes('-t') || args.includes('-T')
+        ? '校验或查看 nginx 配置'
+        : '管理 nginx 服务';
+    case 'curl':
+    case 'wget':
+      return '发起 HTTP 请求';
+    case 'ssh':
+      return 'SSH 远程连接';
+    case 'scp':
+    case 'rsync':
+      return '传输文件';
+    case 'ps':
+    case 'top':
+      return '查看进程';
+    case 'ss':
+    case 'netstat':
+      return '查看网络端口与连接';
+    case 'df':
+      return '查看磁盘空间';
+    case 'du':
+      return '查看目录占用';
+    case 'free':
+      return '查看内存使用';
+    case 'uname':
+      return '查看系统信息';
+    case 'hostname':
+      return '查看主机名';
+    case 'whoami':
+    case 'id':
+      return '查看当前用户';
+    case 'date':
+      return '查看或设置系统时间';
+    case 'uptime':
+      return '查看系统运行时间';
+    case 'journalctl':
+      return '查看系统日志';
+    case 'dmesg':
+      return '查看内核日志';
+    case 'echo':
+    case 'printf':
+      return '输出文本';
+    case 'bash':
+    case 'sh':
+    case 'zsh':
+    case 'python':
+    case 'python3':
+    case 'node':
+    case 'perl':
+      return '执行脚本或程序';
+    case 'kill':
+      return '终止进程';
+    case 'mount':
+    case 'umount':
+      return '挂载或卸载文件系统';
+    case 'iptables':
+    case 'firewall-cmd':
+      return '修改防火墙规则';
+    case 'crontab':
+      return '编辑计划任务';
+    case 'useradd':
+    case 'userdel':
+    case 'usermod':
+      return '管理用户账户';
+    case 'passwd':
+      return '修改账户口令';
+    case 'docker':
+      return '容器操作';
+    default:
+      return '';
+  }
+}
+
+/**
+ * Deterministic one-line Chinese description of what a tool call does.
+ * Shown on approval cards and notifications so the user does not have to
+ * parse the raw command. Never invents an action: unknown commands fall back
+ * to a conservative prompt.
+ */
+export function describeCommandIntent(tool: string, params: Record<string, unknown>): string {
+  const str = (key: string) => (typeof params[key] === 'string' ? (params[key] as string) : '');
+  switch (tool) {
+    case 'send_command': {
+      const command = str('command');
+      if (!command.trim()) return INTENT_FALLBACK;
+      const { executables, args } = analyzeCommand(command);
+      const parts: string[] = [];
+      for (let i = 0; i < executables.length; i++) {
+        const description = describeSegment(executables[i]!, args[i] ?? []);
+        if (description && !parts.includes(description)) parts.push(description);
+      }
+      if (parts.length === 0) return INTENT_FALLBACK;
+      if (hasOverwriteRedirect(command)) parts.push('重定向写入文件');
+      const intent = parts.join('；');
+      return intent.length > 160 ? intent.slice(0, 160) + '…' : intent;
+    }
+    case 'send_key': {
+      const key = str('key');
+      return key ? `发送键盘按键 ${key}` : '发送键盘按键';
+    }
+    case 'upload_file': {
+      const remotePath = str('remotePath');
+      return remotePath ? `上传文件到远端 ${remotePath}` : '上传文件到远端';
+    }
+    case 'download_file': {
+      const remotePath = str('remotePath');
+      return remotePath ? `从远端下载文件 ${remotePath}` : '从远端下载文件';
+    }
+    case 'append_shared_context':
+      return '向共享上下文写入说明';
+    case 'get_shared_context':
+      return '读取共享上下文';
+    case 'list_sessions':
+      return '列出终端会话';
+    case 'read_output':
+      return '读取终端输出';
+    case 'wait_output':
+      return '等待终端输出';
+    case 'get_screen':
+      return '查看终端屏幕';
+    default:
+      return `调用工具 ${tool}`;
+  }
 }
