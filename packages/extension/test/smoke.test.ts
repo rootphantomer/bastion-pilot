@@ -124,9 +124,11 @@ describe('extension removal smoke', () => {
     const html = readStatic('options.html');
     expect(html).toContain('id="human-typing"');
     expect(html).toContain('id="human-typing-delay"');
-    expect(html).toContain('模拟人工');
+    expect(html).toContain('简短命令和延迟输入');
+    expect(html).toMatch(/id="human-typing-delay"[^>]*disabled/);
 
     const source = readSource('options/main.ts');
+    expect(source).toContain('humanTypingDelayInput.disabled = !humanTypingInput.checked');
     expect(source).toMatch(/humanTypingDelayMs/);
     expect(source).toMatch(/MIN_HUMAN_TYPING_DELAY_S/);
 

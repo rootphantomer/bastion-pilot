@@ -117,6 +117,10 @@ input[type='number'] {
   padding: 9px 10px;
   font: inherit;
 }
+input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 input:focus,
 select:focus {
   outline: none;
