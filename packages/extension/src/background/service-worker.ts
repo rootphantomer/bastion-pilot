@@ -27,6 +27,7 @@ interface Settings {
   sites: SiteEntry[];
   defaultWaitMs?: number;
   humanTyping?: boolean;
+  llmPurpose?: boolean;
 }
 
 interface PendingApproval {
@@ -50,6 +51,7 @@ const DEFAULTS: Settings = {
   token: '',
   sites: [],
   humanTyping: false,
+  llmPurpose: false,
 };
 
 async function loadSettings(): Promise<Settings> {
@@ -158,6 +160,7 @@ class DaemonConnection {
             name: 'BastionPilot',
             version: chrome.runtime.getManifest().version,
             humanTyping: settings.humanTyping === true,
+            llmPurpose: settings.llmPurpose === true,
           })
         )
       );

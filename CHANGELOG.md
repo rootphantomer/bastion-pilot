@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.6-no-remote-ai] - 2026-12-24
+
+### 新增
+
+- 命令功能说明提供两套并行方案：默认沿用本地确定性解析；扩展设置「04 审批与审计」新增「使用 LLM 提供的命令说明」开关（默认关闭），开启后审批卡片与系统通知优先展示调用方 LLM 随工具调用附带的 `purpose` 一句话说明，未提供或内容无效时自动回退到本地说明。
+- 写类工具（`send_command`、`send_key`、`upload_file`、`download_file`）增加可选 `purpose` 参数，供 MCP 客户端的 LLM 填写命令用途；说明仅作展示，不改变审批与审计规则。
+
 ## [0.4.5-no-remote-ai] - 2026-12-24
 
 ### 新增

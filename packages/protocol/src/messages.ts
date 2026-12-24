@@ -36,6 +36,8 @@ export const HelloPayload = z.object({
   label: z.string().min(1).max(120).optional(),
   /** Extension setting: human-typing pacing is enabled. */
   humanTyping: z.boolean().optional(),
+  /** Extension setting: prefer an LLM-supplied approval purpose when available. */
+  llmPurpose: z.boolean().optional(),
 });
 
 export const LocalAgentInfoSchema = z.object({

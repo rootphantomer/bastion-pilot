@@ -20,6 +20,16 @@ export const TOOL_NAMES: ToolName[] = Object.values(ToolName);
 
 const sessionId = z.string().min(1).describe('Terminal session id, as returned by list_sessions.');
 
+/** Optional LLM-authored one-line explanation shown on approval cards when enabled. */
+const approvalPurpose = z
+  .string()
+  .max(160)
+  .optional()
+  .describe(
+    'Optional one-line Chinese explanation of what this action does, shown on the approval ' +
+      'card when the user enables LLM-provided command descriptions. Never include secrets.'
+  );
+
 /* ------------------------------------------------------------------ */
 /* Parameter schemas (used as MCP ZodRawShape and validated on both    */
 /* sides of the bridge).                                               */
@@ -64,6 +74,7 @@ export const SendCommandParams = z.object({
         'whether the marker is hidden from the terminal view. Set false only when typing ' +
         'into an interactive dialog (y/n confirmations, pager prompts).'
     ),
+  purpose: approvalPurpose,
 });
 
 export const ReadOutputParams = z.object({
@@ -133,6 +144,7 @@ export const SendKeyParams = z.object({
       "'ctrl+c' aborts the running command; 'enter' confirms a prompt; " +
         "'up'/'down' walk shell history; 'esc' cancels."
     ),
+  purpose: approvalPurpose,
 });
 
 export const GetScreenParams = z.object({
@@ -157,6 +169,7 @@ export const UploadFileParams = z.object({
     .boolean()
     .optional()
     .describe('Overwrite the remote file if it exists (default false — the call fails instead).'),
+  purpose: approvalPurpose,
 });
 
 export const DownloadFileParams = z.object({
@@ -169,6 +182,7 @@ export const DownloadFileParams = z.object({
       'Where to store the downloaded file on your machine. Defaults to ' +
         '~/.bastion-pilot/downloads/<basename>.'
     ),
+  purpose: approvalPurpose,
 });
 
 export const GetSharedContextParams = z.object({

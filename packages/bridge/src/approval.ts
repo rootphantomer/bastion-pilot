@@ -77,6 +77,18 @@ function redactCommand(command: string): string {
   return redacted.length > 200 ? redacted.slice(0, 200) + '…' : redacted;
 }
 
+/** Only display text: strip controls/newlines, collapse whitespace and cap length. */
+function pickApprovalPurpose(
+  tool: string,
+  params: Record<string, unknown>,
+  useLlmPurpose: boolean
+): string {
+  const deterministic = describeCommandIntent(tool, params);
+  if (!useLlmPurpose || typeof params.purpose !== 'string') return deterministic;
+  const cleaned = params.purpose.replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned ? cleaned.slice(0, 160) : deterministic;
+}
+
 /**
  * Enforces the approval policy for every tool call, regardless of which brain
  * (MCP client or built-in agent) requested it:
@@ -87,7 +99,9 @@ function redactCommand(command: string): string {
 export class ApprovalEngine {
   constructor(
     private readonly policy: ApprovalPolicy,
-    private readonly gate: UserApprovalGate | null
+    private readonly gate: UserApprovalGate | null,
+    /** Extension opt-in for LLM-supplied approval purposes; deterministic by default. */
+    private readonly useLlmPurpose: () => boolean = () => false
   ) {}
 
   async check(
@@ -101,7 +115,7 @@ export class ApprovalEngine {
     if (isReadonlyTool(tool)) return { approved: true, reason: 'read-only tool' };
 
     const summary = summarizeToolCall(tool, params);
-    const purpose = describeCommandIntent(tool, params);
+    const purpose = pickApprovalPurpose(tool, params, this.useLlmPurpose());
     const findings = inspectRedlines(tool, params);
     const redlineIds = findings.map((finding) => finding.id);
     const redline = toRedlineWarning(findings);
