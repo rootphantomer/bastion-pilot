@@ -280,7 +280,13 @@ describe('extension removal smoke', () => {
     expect(html).not.toContain('id="approval-history"');
     expect(html).toContain('id="activity"');
     expect(html).toContain('id="mode-status"');
+    expect(html).toContain('id="agent-mode-bar"');
+    expect(html).toContain('id="agent-mode-badge"');
     expect(html).toContain('panel-footer');
+
+    const panelSource = readSource('sidepanel/main.ts');
+    expect(panelSource).toContain('chrome.storage.onChanged.addListener');
+    expect(panelSource).toContain("renderAgentMode(next?.agentMode)");
   });
 
   it('keeps approvals and live shared context while dropping panel chat and history', () => {

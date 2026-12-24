@@ -10,6 +10,8 @@
 
 import { pacingText, type PacingEvent } from '../pacing.js';
 
+const SETTINGS_KEY = 'settings';
+
 interface StateMessage {
   kind: 'state';
   connected: boolean;
@@ -53,6 +55,9 @@ const port = chrome.runtime.connect({ name: 'panel' });
 
 const transcript = document.getElementById('transcript')!;
 const statusDot = document.getElementById('status-dot')!;
+const agentModeBar = document.getElementById('agent-mode-bar')!;
+const agentModeBadge = document.getElementById('agent-mode-badge')!;
+const agentModeNote = document.getElementById('agent-mode-note')!;
 const sessionSelect = document.getElementById('session-select') as HTMLSelectElement;
 const modeStatus = document.getElementById('mode-status')!;
 const approvalsEl = document.getElementById('approvals')!;
@@ -301,6 +306,26 @@ port.onMessage.addListener((msg: PortMessage) => {
     handleChatEvent(msg.message);
   } else if (msg.kind === 'pacing') {
     renderPacing(msg.state);
+  }
+});
+
+function renderAgentMode(value: unknown) {
+  const manual = value === 'manual';
+  agentModeBar.classList.toggle('mode-manual', manual);
+  agentModeBar.classList.toggle('mode-approval', !manual);
+  agentModeBadge.textContent = manual ? '手工模式' : '审批模式';
+  agentModeNote.textContent = manual ? 'AI 给建议，手工敲入' : '写入工具需审批';
+}
+
+void chrome.storage.sync.get(SETTINGS_KEY).then((stored) => {
+  const settings = stored[SETTINGS_KEY] as { agentMode?: unknown } | undefined;
+  renderAgentMode(settings?.agentMode);
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && changes[SETTINGS_KEY]) {
+    const next = changes[SETTINGS_KEY].newValue as { agentMode?: unknown } | undefined;
+    renderAgentMode(next?.agentMode);
   }
 });
 
