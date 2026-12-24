@@ -58,6 +58,7 @@ const statusDot = document.getElementById('status-dot')!;
 const agentModeBar = document.getElementById('agent-mode-bar')!;
 const agentModeBadge = document.getElementById('agent-mode-badge')!;
 const agentModeNote = document.getElementById('agent-mode-note')!;
+const emptyModeDescText = document.getElementById('empty-mode-desc-text')!;
 const sessionSelect = document.getElementById('session-select') as HTMLSelectElement;
 const modeStatus = document.getElementById('mode-status')!;
 const approvalsEl = document.getElementById('approvals')!;
@@ -332,6 +333,9 @@ function renderAgentMode(value: unknown) {
   agentModeBar.classList.toggle('mode-approval', !manual);
   agentModeBadge.textContent = manual ? '手工模式' : '审批模式';
   agentModeNote.textContent = manual ? 'AI 给建议，手工敲入' : '写入工具需审批';
+  emptyModeDescText.textContent = manual
+    ? '只在终端页给出建议命令、由你手工敲入，这里显示 Agent 的共享上下文。'
+    : '在命令执行前显示审批卡片，并在这里显示 Agent 的共享上下文。';
   renderFooterStatus();
 }
 

@@ -283,6 +283,7 @@ describe('extension removal smoke', () => {
     expect(html).toContain('id="agent-mode-bar"');
     expect(html).toContain('id="agent-mode-badge"');
     expect(html).toContain('id="panel-foot"');
+    expect(html).toContain('id="empty-mode-desc-text"');
     expect(html).toContain('panel-footer');
 
     const panelSource = readSource('sidepanel/main.ts');
@@ -291,6 +292,8 @@ describe('extension removal smoke', () => {
     expect(panelSource).toContain('renderFooterStatus();');
     expect(panelSource).toContain('命令由你手工执行，工具调用仍会写入审计日志');
     expect(panelSource).toContain('工具操作会经过审批并写入审计日志');
+    expect(panelSource).toContain('只在终端页给出建议命令、由你手工敲入');
+    expect(panelSource).toContain('在命令执行前显示审批卡片');
   });
 
   it('keeps approvals and live shared context while dropping panel chat and history', () => {
