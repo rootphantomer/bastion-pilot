@@ -443,7 +443,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
       const connectors = countCommandConnectors(params.command);
       if (connectors > HUMAN_TYPING_MAX_CONNECTORS) {
         const reason =
-          `模拟人工已开启：单条命令最多 ${HUMAN_TYPING_MAX_CONNECTORS} 个连接符` +
+          `简短命令和延迟输入已开启：单条命令最多 ${HUMAN_TYPING_MAX_CONNECTORS} 个连接符` +
           `（&&、||、;、|、&、换行各算 1 个），当前 ${connectors} 个。` +
           '请拆成多条命令逐条执行。';
         await auditAppend({

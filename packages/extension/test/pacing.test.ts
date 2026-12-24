@@ -16,7 +16,7 @@ describe('pacingText', () => {
 
   it('reports finished states for typing, idle and an elapsed wait', () => {
     expect(pacingText({ status: 'waiting', endsAt: 1_000, totalMs: 30_000 }, 1_001)).toEqual({
-      text: '模拟人工：正在输入命令…',
+      text: '延迟输入：正在输入命令…',
       done: true,
     });
     expect(pacingText({ status: 'typing' }).done).toBe(true);

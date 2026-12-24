@@ -68,6 +68,7 @@ async function load() {
   tokenInput.value = settings.token;
   hiddenSentinelInput.checked = settings.hiddenSentinel === true;
   humanTypingInput.checked = settings.humanTyping === true;
+  syncHumanTypingDelayEnabled();
   humanTypingDelayInput.value = String(
     Math.round((settings.humanTypingDelayMs ?? DEFAULT_HUMAN_TYPING_DELAY_MS) / 1_000)
   );
@@ -130,6 +131,10 @@ hiddenSentinelInput.addEventListener('change', () => {
     });
 });
 
+function syncHumanTypingDelayEnabled() {
+  humanTypingDelayInput.disabled = !humanTypingInput.checked;
+}
+
 function normalizedHumanTypingDelaySeconds(): number {
   const raw = Number.parseInt(humanTypingDelayInput.value, 10);
   const seconds = Number.isFinite(raw) ? raw : DEFAULT_HUMAN_TYPING_DELAY_MS / 1_000;
@@ -155,7 +160,10 @@ function saveHumanTypingSettings() {
     });
 }
 
-humanTypingInput.addEventListener('change', saveHumanTypingSettings);
+humanTypingInput.addEventListener('change', () => {
+  syncHumanTypingDelayEnabled();
+  saveHumanTypingSettings();
+});
 humanTypingDelayInput.addEventListener('change', saveHumanTypingSettings);
 
 llmPurposeInput.addEventListener('change', () => {
