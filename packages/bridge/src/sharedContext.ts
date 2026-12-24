@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -74,7 +73,7 @@ export class SharedContext {
     };
     this.entries.push(entry);
     if (this.entries.length > 500) this.entries.splice(0, this.entries.length - 500);
-    void this.persist();
+    this.persist();
     const event = { entry };
     for (const listener of this.listeners) listener(event);
     return entry;
@@ -106,9 +105,9 @@ export class SharedContext {
       .join('\n\n');
   }
 
-  private async persist(): Promise<void> {
+  private persist(): void {
     try {
-      await fsp.writeFile(this.file, JSON.stringify(this.entries, null, 2), {
+      fs.writeFileSync(this.file, JSON.stringify(this.entries, null, 2), {
         encoding: 'utf8',
         mode: 0o600,
       });
