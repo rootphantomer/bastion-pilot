@@ -1,18 +1,34 @@
 # BastionPilot
 
-[![CI](https://github.com/rootphantomer/bastion-pilot/actions/workflows/ci.yml/badge.svg)](./.github/workflows/ci.yml)
-[English](./README.md)
+<div align="center">
 
-**把 AI Agent 带进堡垒机 Web 终端。**
+<p align="center">
+  <a href="README.md">English</a> ·
+  <strong>简体中文</strong>
+</p>
 
-> AI Agent 请先读 [AGENTS.md](./AGENTS.md)，里面有 MCP 配置和工具调用约定。
+![Node.js](https://img.shields.io/badge/Node-%3E%3D20-339933?logo=node.js&logoColor=white)
+![pnpm](https://img.shields.io/badge/pnpm-12.14.0-F69220?logo=pnpm&logoColor=white)
+![Chrome MV3](https://img.shields.io/badge/Chrome-Extension%20MV3-4285F4?logo=googlechrome&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20HTTP-5A67D8)
+![无远程 AI](https://img.shields.io/badge/remote%20AI-none-6B7280)
+![Code License](https://img.shields.io/badge/code-MIT-blue)
 
-在很多公司，访问生产服务器的唯一途径是堡垒机（JumpServer、齐治、阿里云堡垒机、mingyu V2.0……），而它只在
-浏览器里提供一个 **Web 终端**。没有 SSH 直连，Claude Code、Codex 这类 CLI Agent 就够不到你的
-服务器。BastionPilot 就是来解决这个问题的：一个浏览器插件挂接 Web 终端，充当 Agent 的
-“手和眼”；一个本地 bridge 把干净、可审计的工具暴露给你选用的任意 AI 大脑。
+**把 AI Agent 带进堡垒机 Web 终端** —— 面向 Claude Code、Codex 和任意 MCP 客户端的浏览器插件与本地 bridge
 
-```
+[📖 Agent 指南](AGENTS.md) · [🔧 工具契约](docs/tools.md) · [🔒 安全说明](SECURITY.md) · [📝 更新日志](CHANGELOG.md)
+
+</div>
+
+---
+
+## 📋 概述
+
+在很多公司，访问生产服务器的唯一途径是堡垒机（JumpServer、Qizhi、Aliyun Bastionhost、anheng-mingyu V2.0……），而它只在浏览器里提供一个 **Web 终端**。没有 SSH 直连，Claude Code、Codex 这类 CLI Agent 就够不到你的服务器。
+
+BastionPilot 就是来解决这个问题的：浏览器插件挂接 Web 终端，充当 Agent 的“手和眼”；本地 bridge 把干净、可审计的工具暴露给你选用的任意 AI 大脑。插件**不提供 API Key 配置、没有聊天输入框、也不调用任何远程 AI 服务商**——所有对话都发生在你自己的 MCP 客户端里。
+
+```text
 Claude Code / Codex            侧边栏
    (MCP stdio)                       │
         │                            │ 共享上下文
@@ -34,81 +50,124 @@ Claude Code / Codex            侧边栏
      堡垒机 Web 终端（JumpServer / 任意 xterm.js 产品）
 ```
 
-## 工作原理
+### ✨ 核心特性
 
-**终端 I/O 只归插件管。** 一段主世界脚本在 `document_start` 注入，替换 `window.WebSocket`：
-把每一帧下行数据（PTY 字节流）镜像出来，并可以按需向终端写入。不管堡垒机产品怎么渲染——canvas
-上的 xterm.js、WebGL、随便什么——原始流在绘制之前就已被捕获。
+- 🎯 **终端 I/O 只归插件管** —— 主世界脚本在 `document_start` 注入并替换 `window.WebSocket`，镜像每一下行帧（PTY 字节流）并按需写入。不管堡垒机怎么渲染——canvas 上的 xterm.js、WebGL 或其他方式——原始流在绘制之前就被捕获。
+- 🧠 **大脑自带，随便接** —— Claude Code、Codex、Doubao Work 或任意 MCP 客户端通过本地 bridge 接入；侧边栏只做审批、审批历史和只读共享上下文。
+- 🧹 **输出先洗干净再交给模型** —— UTF-8 跨块安全解码（Guacamole 流自动识别 GB18030），剥离 ANSI/OSC 转义序列，按 `\r` / `\b` 覆盖语义还原画面（进度条塌缩成最终一行）；超长输出落盘到 `~/.bastion-pilot/outputs/` 并把路径返回给 Agent。
+- ✅ **退出码只结算一次** —— 命令后追加携带退出码的哨兵；开启「命令完成标记不脏屏」后，哨兵擦掉自己的回显行，把退出码塞进终端会吞掉的 APC 转义串，交互场景由静默检测和超时兜底。
+- ⏱️ **节奏可以像人** —— 审批后、每条 `send_command` 输入前可加固定等待（含首条），侧边栏和终端页显示倒计时；命令按批准顺序逐条消费（FIFO）。开启「简短命令和延迟输入」后，单条 `send_command` 最多 2 个连接符（`&&`、`||`、`;`、`|`、`&`、换行）。
+- 🧩 **产品差异压进薄 profile** —— WebSocket 传输层通用，分帧方式（`raw` / `json` / `base64` / `guacamole`）与 DOM 线索写在声明式站点 profile 里；内置 `generic-xterm`、`jumpserver`、`anheng-mingyu`。
+- 🔒 **两种严格 Agent 模式** —— `approval`（Agent 经人工审批写入）或 `manual`（Agent 每次只在悬浮卡片上建议一条命令，由你手工敲入）。每次工具调用都写入本地审计 JSONL 与按会话转录。
+- 🛡️ **站点 opt-in，红线不破** —— 插件只在你明确授权的 origin 上运行，拒绝运维红线命令，堡垒机自身的会话录像照常工作。
 
-**所有大脑都接到同一条线上。** Claude Code / Codex 等 MCP 客户端走 daemon 的 MCP Server。侧边栏
-只负责审批卡片和只读的共享上下文，不提供聊天输入。插件本身不配置、也不调用任何远程 AI 服务商。
-两条路径汇入同一套工具执行器、审批策略和审计日志。
+---
 
-**输出先洗干净再交给模型。** PTY 字节流被解码（UTF-8；Guacamole 流自动识别 GB18030，跨块安全），
-ANSI/OSC 转义序列被剥离，`\r`/`\b` 的覆盖语义被正确应用（进度条塌缩成最终一行）；超长输出落盘
-到本地文件并把路径返回给 Agent——Claude Code 可以用自己的文件工具精读全文。
+## 🧩 Agent 模式
 
-**退出码只结算一次。** 输入命令后追加的哨兵会带回退出码。默认保留可见标记；在扩展设置中开启
-“命令完成标记不脏屏”后，哨兵会擦掉自己的回显行，并把退出码塞进 APC 转义串（终端会吞掉、不显示），
-让堡垒机画面看起来就像人手动敲了这条命令。交互场景由静默检测和超时兜底。扩展设置里的“简短命令和延迟输入”会在批准之后、输入之前为每条 `send_command`（含首条）增加固定等待，侧边栏和终端页面都会显示
-倒计时；命令按批准顺序逐条消费（FIFO），`send_key`、只读工具和文件传输的内部命令不受影响。
-开启“简短命令和延迟输入”后，MCP 客户端发起的单条 `send_command` 最多允许 2 个连接符
-（`&&`、`||`、`;`、`|`、`&`、换行各算 1 个，引号内和转义字符不计），超过会直接拒绝并把原因返回 AI。
+模式在插件的**设置（Options）页**选择，绝不根据聊天内容自动切换。
 
-**产品差异被压进很薄的 profile。** WebSocket 传输层是通用的；分帧方式（raw / JSON / base64 /
-Guacamole）和 DOM 线索放在声明式的站点 profile 里。JumpServer、mingyu V2.0 内置支持；任何
-xterm.js 系的产品用通用 profile 即可。
+| 模式                             | Agent 能力                                                                              | 写入路径                                                                                   |
+| -------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| **审批模式（`approval`，默认）** | 11 个工具，含 `send_command`、`send_key`、`upload_file`、`download_file`                | bridge 审批策略（`auto` / `confirm` / `readonly` + 白名单，默认 `confirm` + 逐条人工批准） |
+| **手工模式（`manual`）**         | 8 个工具；四个写入工具既不出现在 MCP 列表里，daemon 也硬拦截；由 `suggest_command` 替代 | 终端页悬浮卡片显示一条建议命令 + 中文说明，你手工敲入后点「已执行完，读取结果」            |
 
-## 你会得到什么
+两种模式共用的工具：`list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_shared_context`、`append_shared_context`、`get_config`。`suggest_command` 从不向终端写入、不追加哨兵、免审批且不要求打开侧边栏；命中运维红线的建议直接拒绝，不弹卡片。遇到 sudo 或密码口令提示时，由你直接在终端输入，密码无回显、不进入返回结果。
 
-| 大脑                                  | 接入方式                                                |
-| ------------------------------------- | ------------------------------------------------------- |
-| Claude Code / Codex / 任何 MCP 客户端 | `bastion-pilot mcp`（stdio）— 推荐                      |
-| 豆包工作等只能填 URL 的客户端         | `bastion-pilot mcp-http`（Streamable HTTP）             |
-| 侧边栏                                | 审批卡片（含命令功能说明）+ 本地 Agent 的只读共享上下文 |
+> **Agent 如何得知模式。** 在选项页切换模式后，扩展立即重连 daemon，并在 `hello` 握手里上报 `agentMode`。MCP 客户端连接时（`mcp` stdio，或 `mcp-http` 每个新建 HTTP 会话），MCP Server 从 daemon 读取当前模式，据此生成该会话的**工具列表**和 **MCP 初始化提示词（instructions）**。**会话中途改模式需要重连 MCP 会话**（或新开连接）：旧会话保留连接时的工具和提示词，daemon 则按实时模式拦截越权调用；拿不准时可调 `get_config` 核对。
 
-扩展设置页提供明确的 **Agent 模式** 选择（二选一，不会根据聊天内容自动切换）：
+安全护栏：
 
-- **审批模式（`approval`，默认）** —— 以前的所有行为都归在这里。Agent 可调用
-  `send_command`、`send_key`、`upload_file`、`download_file`，写入类工具走审批策略
-  （`auto` / `confirm` / `readonly` + 白名单，默认 `confirm` + 逐条人工批准）。此模式不开放
-  `suggest_command`。
-- **手工模式（`manual`）** —— Agent 不碰任何终端写入工具（`send_command` 等四个写入工具既不
-  出现在 MCP 工具列表里，daemon 也会硬拦截）。Agent 用 `suggest_command` 一次给一条建议命令：
-  堡垒机终端页弹出建议命令卡片（含中文说明），由你手工敲入执行后点「已执行完，读取结果」，
-  Agent 拿到这段输出再给下一条建议。扩展全程不向终端写入任何内容，因此**免审批、不要求打开
-  侧边栏**；命中运维红线的建议会被直接拒绝，不会弹出卡片。遇到 sudo 或需要输入密码口令时，
-  由你直接在终端输入，密码无回显、不会进入返回结果。
+- **bridge 层严格模式隔离** —— 调用当前模式未开放的工具会被拒绝、写入审计 JSONL，并提示模型重连或换用本模式工具。
+- **命令用途可读** —— 审批卡片和系统通知显示命令的功能说明（如「执行脚本与命令」「查看文件内容」）。可选开启「使用 Agent 提供的命令说明」，由 Agent 附带一行 `purpose`；缺失或非法时回退到确定性说明。
+- **每次调用都留痕** —— 一行 JSONL 对应一次工具调用（含被拦截的调用与手工建议），位于 `~/.bastion-pilot/audit/`。
+- **只读的永远只读** —— `list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_config` 永不需要审批。
 
-两种模式都可用的工具：`list_sessions`、`read_output`、`wait_output`、`get_screen`、
-`get_shared_context`、`append_shared_context`，以及读取当前模式的 `get_config`。审批模式共
-11 个工具，手工模式共 8 个工具 —— 完整契约见 [docs/tools.md](./docs/tools.md)。
+### 🔌 接入大脑
 
-Agent 连上 MCP 时如何知道模式：在扩展选项页切换模式后，扩展会立即重连 daemon 并在 `hello`
-握手里上报当前模式。MCP 客户端连上时（`bastion-pilot mcp` stdio，或 `mcp-http` 每个新建 HTTP
-会话），MCP Server 从 daemon 读取当前模式，再据此生成该会话的 **工具列表** 和 **MCP 初始化提示词
-（instructions）**，Agent 一上来就知道该走审批写入还是手工引导。**会话中途改模式需要重连 MCP
-会话**（或新开一个 MCP 连接）：旧会话保留连接时的工具列表和提示词，同时 daemon 会按扩展实时上报
-的最新模式拦截越权工具；拿不准时可调 `get_config` 核对。
+| 客户端                                | 接入方式                                                      |
+| ------------------------------------- | ------------------------------------------------------------- |
+| Claude Code / Codex / 任意 MCP 客户端 | `bastion-pilot mcp`（stdio）— 推荐                            |
+| Doubao Work / 只能填 URL 的客户端     | `bastion-pilot mcp-http`（Streamable HTTP，`127.0.0.1:8766`） |
 
-安全机制：
+完整工具契约见 [docs/tools.md](docs/tools.md)，终端操作规则见 [AGENTS.md](AGENTS.md)。
 
-- **审批在 bridge 层统一生效（仅审批模式的写入工具）。** `auto` / `confirm` / `readonly` + 白名单三档，在 bridge 层强制生效。默认 `confirm`：每条会改状态的命令都等你在侧边栏或系统通知里点一下。审批卡片和系统通知会显示命令的功能说明（如“执行脚本与命令”“查看文件内容”），便于确认命令用途。
-- **每次调用都留痕。** 一行 JSONL 对应一次工具调用，写在 `~/.bastion-pilot/audit/`。
-- **只读的永远只读。** `list_sessions`、`read_output`、`wait_output`、`get_screen` 永远不需要审
-  批。`suggest_command` 也从不向终端写入（由你自己敲），同样免审批，但命中红线的建议会被拒
-  绝展示。
-- **站点访问完全 opt-in。** 插件只在你明确授权的 origin 上运行。
-- **合规轨迹不变。** 堡垒机自己的会话录像照常工作——审批模式下 BastionPilot 像人一样打字，手工模式则完全由你本人敲入。
+---
 
-## 快速开始
+## 🛠️ 技术栈
 
-### 1. Bridge（本地守护进程 + MCP Server）
+### 运行时与内置依赖
 
-需要 Node.js ≥ 20。
+| 依赖                                                                                | 版本    | 用途                                                   |
+| ----------------------------------------------------------------------------------- | ------- | ------------------------------------------------------ |
+| [Express](https://expressjs.com/)                                                   | ^5.2.1  | Streamable HTTP MCP 入口（`mcp-http`）                 |
+| [Zod](https://zod.dev/)                                                             | ^4.6.7  | 通信协议与工具参数校验（`@bastion-pilot/protocol`）    |
+| [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) | ^1.12.0 | MCP stdio 与 Streamable HTTP 传输（打包进 bridge CLI） |
+| [ws](https://github.com/websockets/ws)                                              | ^8.23.0 | 本地 WebSocket daemon 与插件配对（内置）               |
+| [commander](https://github.com/tj/commander.js)                                     | ^13.0.0 | `bastion-pilot` 命令行入口（内置）                     |
+
+### 开发工具
+
+| 依赖              | 版本             | 用途                                      |
+| ----------------- | ---------------- | ----------------------------------------- |
+| Node.js           | >= 20            | 运行时（CI 用 22）                        |
+| pnpm              | 12.14.0          | workspace 包管理（`packageManager` 固定） |
+| TypeScript        | ^5.9.2           | 类型系统                                  |
+| esbuild           | ^0.25.0          | bridge CLI 与 MV3 打包                    |
+| Vitest            | ^4.1.12          | 三个包与 mock 自检的单元测试              |
+| ESLint / Prettier | ^9.30.0 / ^3.6.0 | 代码检查与格式化                          |
+
+> **没有远程 AI 服务商。** 插件不保存任何 API Key、没有侧边栏聊天输入、也不调用外部模型 API；智能全部来自你自己配置的 MCP 客户端。
+
+---
+
+## 📁 项目结构
+
+```text
+bastion-pilot/
+├── .github/workflows/       # ci.yml（校验 + zip）、release.yml（GitHub Release）
+├── docs/
+│   ├── tools.md             # 面向 Agent 的工具契约
+│   ├── ops-redlines.md      # 插件强制的服务器操作红线
+│   └── anheng-mingyu-findings.md # mingyu V2.0 已知协议问题
+├── mocks/                   # 6 个本地 mock 堡垒机 + 协议自检
+│   ├── server.mjs           # mock 堡垒机 HTTP/WS 服务
+│   └── selftest.mjs         # 无需浏览器的协议自检
+├── packages/
+│   ├── protocol/            # 通信协议、工具 schema、红线、终端文本渲染
+│   │   └── src/             # messages.ts、tools.ts、redlines.ts、sentinel.ts、text.ts
+│   ├── bridge/              # daemon、MCP Server、审批、审计、转录
+│   │   └── src/             # cli.ts、daemon.ts、mcpServer.ts、approval.ts、audit.ts 等
+│   └── extension/           # Chrome MV3 插件
+│       ├── src/
+│       │   ├── injected/interceptor.ts  # 主世界 WebSocket 拦截
+│       │   ├── content/                 # controller、session、framer、pty、manualGuideOverlay
+│       │   ├── background/service-worker.ts # 会话注册表、daemon 连接、审批路由
+│       │   ├── options/main.ts          # 选项页
+│       │   └── sidepanel/main.ts        # 审批、历史、共享上下文
+│       └── static/          # manifest.json、侧边栏与选项页 HTML/CSS、图标
+├── profiles/                # 适配更多堡垒机产品的说明
+├── scripts/gen-icons.mjs    # 图标生成脚本
+├── AGENTS.md                # Agent 开发指南与终端规则
+├── CHANGELOG.md             # 中文更新日志（GitHub Release 正文来源）
+├── SECURITY.md              # 安全说明
+└── package.json             # pnpm workspace 根目录
+```
+
+---
+
+## 🚀 快速开始
+
+### 环境要求
+
+- **Node.js >= 20**
+- **pnpm 12.14.0**（`corepack enable` 或安装 pnpm 12.x）
+- **Chrome / Edge（Chromium >= 116）**
+
+### 1. 安装并构建 bridge
 
 ```bash
-git clone https://github.com/yueseqaz/bastion-pilot.git
+git clone https://github.com/rootphantomer/bastion-pilot.git
 cd bastion-pilot
 pnpm install && pnpm build
 
@@ -122,23 +181,17 @@ node packages/bridge/dist/cli.js daemon
 node packages/bridge/dist/cli.js doctor
 ```
 
-`init` 会创建 `~/.bastion-pilot/config.json`（chmod 600），内含配对 token，并打印 token 以及
-Claude Code / Codex 的接入片段。
+`init` 会创建 `~/.bastion-pilot/config.json`（chmod 600），内含配对 token，并打印 token 以及 Claude Code / Codex 的接入片段。
 
-### 2. 浏览器插件
+### 2. 加载浏览器插件
 
-Chrome / Edge（Chromium ≥ 116）：
+1. 构建一次：`pnpm extension:zip`（或从 [GitHub Releases](https://github.com/rootphantomer/bastion-pilot/releases) / CI 产物下载 zip 解压）。
+2. 打开 `chrome://extensions`，开启**开发者模式**，点**加载已解压的扩展程序**，选择 `packages/extension/dist`。
+3. 点工具栏图标打开侧边栏 → **⚙ 设置** → 保持 `ws://127.0.0.1:8765`，点 **自动配对** 从本地 daemon 取 token。也可手填 token → **Save** → **Test connection**。
+4. 在 **Bastion sites** 里授权堡垒机 origin，例如 `https://bastion.example.com`，并选定对应站点 profile。
+5. 授权**之后**再打开（或刷新）堡垒机终端标签页——内容脚本只在 `document_start` 注入。
 
-1. 构建一次：`pnpm --filter @bastion-pilot/extension build`（或从 GitHub Releases / CI 产物下
-   载 zip 解压）。
-2. 打开 `chrome://extensions`，开启**开发者模式**，点**加载已解压的扩展程序**，选择
-   `packages/extension/dist`。
-3. 点工具栏图标打开 BastionPilot 侧边栏 → **⚙ 设置** → 保持 daemon URL
-   （`ws://127.0.0.1:8765`），点 **自动配对**；插件会从本地 daemon 取 token，无需手填。
-   也可以手动填 token → **Save** → **Test connection**。
-4. 在 **Bastion sites** 里授权你的堡垒机 origin，例如 `https://bastion.example.com`。
-
-### 3. 接上大脑
+### 3. 接入大脑
 
 **Claude Code**
 
@@ -154,128 +207,164 @@ command = "node"
 args = ["/绝对路径/bastion-pilot/packages/bridge/dist/cli.js", "mcp"]
 ```
 
-**豆包工作 / 其他只能填 URL 的客户端** — 这类客户端不会拉起本地 stdio 子进程，只能连接一个 MCP 服务地址，因此要先起 Streamable HTTP 入口：
+**Doubao Work / 其他只能填 URL 的客户端** — 这类客户端不会拉起本地 stdio 子进程，先起 Streamable HTTP 入口：
 
 ```bash
 node packages/bridge/dist/cli.js mcp-http            # 默认 127.0.0.1:8766
 node packages/bridge/dist/cli.js mcp-http --port 8800
 ```
 
-然后在该客户端的 MCP / 连接器配置里填：
+然后在客户端的 MCP / 连接器配置里填：
 
 - URL：`http://127.0.0.1:8766/mcp`
 - 鉴权：`Authorization: Bearer <~/.bastion-pilot/config.json 里的 security.token>`
 
-豆包工作的 MCP 后端支持 Streamable HTTP 与 legacy HTTP+SSE 两种远程传输，但用户侧只开放 URL 接入、不开放本地命令，所以走这条路径。它和 stdio 入口共用同一个 daemon、同一套工具、审批与审计链路：起好 `mcp-http` 后，在豆包工作的连接器里加一次，就能在这个客户端里直接让 Agent 操作堡垒机终端。
+> Doubao Work 的 MCP 后端支持 Streamable HTTP 与 legacy HTTP+SSE，但用户侧只开放 URL 接入。HTTP 入口只绑回环地址，不对外网暴露；它与 stdio 入口共用同一个 daemon、工具、审批与审计链路，Claude Code / Codex 的配置不受影响。
 
-HTTP 入口只绑回环地址，不对外网暴露；stdio 入口完全不受影响，Claude Code / Codex 继续按上面的方式配置。
+### 4. 首次运行
 
-然后就可以在 Agent 里说：_“列出堡垒机会话，然后在 web-01 上看看磁盘占用。”_ Agent 会先调
-`list_sessions`，再 `send_command df -h`，读输出、给结论——全程受你的审批模式约束。
+在 Agent 里说：_“列出堡垒机会话，然后在 web-01 上看看磁盘占用。”_ Agent 会先调 `list_sessions`，再走 `send_command df -h`（审批模式）或 `suggest_command`（手工模式），读输出、给结论——全程受当前模式与审批策略约束。
 
-### 与插件共享会话
+### 🗣️ 与插件共享上下文
 
-MCP 客户端还会看到两个共享上下文工具：
+MCP 客户端还可用 `get_shared_context` 读取、`append_shared_context` 写入共享上下文，内容落在 `~/.bastion-pilot/shared-context.json`，侧边栏实时显示本地 Agent 的消息。它仅同步任务背景：侧边栏关闭后消息列表清空，重开只显示之后的实时消息，而 MCP 侧仍能读到完整记录；插件也不会扫描桌面应用的私有数据库。
 
-- `get_shared_context`：读取侧边栏和其他本地 Agent 最近的任务、计划和结果。
-- `append_shared_context`：把本地 Agent 的计划、发现或最终结论写回侧边栏。
+> **历史不代表当前状态。** 每轮结论前都要重新 `list_sessions` 并实际执行命令核对目录、文件与服务状态；没有终端、执行失败或被拒绝时应明确说明无法确认。侧边栏不提供聊天输入，请在 Claude Code / Codex 自己的客户端对话；可设置 `BASTION_PILOT_CONVERSATION_ID`（或 `CODEX_THREAD_ID`）让对话身份可读。
 
-共享上下文会保存到 `~/.bastion-pilot/shared-context.json`，侧边栏会实时显示来自本地 Agent 的消息。
-它只同步对话背景；当前目录、文件和服务状态仍必须重新调用终端工具确认。侧边栏不保留历史：
-关闭后消息列表清空，重新打开只显示之后的实时消息（MCP 侧 `get_shared_context` 仍能读到完整记录）。
+---
 
-**审批与上下文侧边栏** — 插件不再提供远程 AI 服务商配置、API Key 聊天模式或聊天输入框。请在
-Claude Code / Codex 自己的客户端里对话，并配好 `bastion-pilot mcp`。侧边栏只显示审批卡片和
-本地 Agent 写入的只读共享上下文；为识别对话，可在 MCP 进程环境中设置
-`BASTION_PILOT_CONVERSATION_ID`（Codex 也会尝试读取 `CODEX_THREAD_ID`）。
-所有 Agent 走同一套终端、审批和审计链路。插件不会扫描桌面应用的私有数据库；只有通过 MCP
-连接并上报身份的本地 Agent 对话会出现在状态中。
+## 🔧 配置
 
-历史记录只作为背景，不代表当前服务器状态。查询当前目录、文件、服务等状态时，需要在本轮重新
-发现终端并执行相应命令；如果没有终端、执行失败或被拒绝，应明确提示无法确认，而不是复用旧结果。
-
-## 配置
-
-`~/.bastion-pilot/config.json`（由 `bastion-pilot init` 创建）：
+### Bridge（`~/.bastion-pilot/config.json`，由 `bastion-pilot init` 创建）
 
 | 键                             | 默认值    | 说明                                                 |
 | ------------------------------ | --------- | ---------------------------------------------------- |
 | `server.port`                  | `8765`    | daemon 监听端口（始终只绑 `127.0.0.1`）              |
 | `security.token`               | 自动生成  | 插件与 MCP Server 的配对 token                       |
 | `approval.mode`                | `confirm` | `auto` / `confirm` / `readonly`                      |
-| `approval.requireUserApproval` | `true`    | 默认所有命令、按键和文件操作都必须由面板明确批准     |
-| `approval.confirmTimeoutMs`    | `120000`  | 审批超时即拒绝                                       |
+| `approval.requireUserApproval` | `true`    | 所有命令、按键和文件操作都必须由面板明确批准         |
+| `approval.confirmTimeoutMs`    | `120000`  | 审批超时即拒绝（毫秒）                               |
 | `approval.readonlyAllowlist`   | `[]`      | 正则列表；`readonly` 模式下命中的命令放行            |
-| `output.maxInlineChars`        | `6000`    | 超过则截断 + 落盘                                    |
+| `output.maxInlineChars`        | `6000`    | 超过则截断并落盘到 `~/.bastion-pilot/outputs/`       |
 | `transcripts.enabled`          | `true`    | 按会话记录终端转录到 `~/.bastion-pilot/transcripts/` |
 
-BastionPilot 已移除 daemon 内置聊天 / 内置 Agent 循环与远程 AI 服务商配置，对话全部发生在外部
-MCP 客户端（Claude Code、Codex、豆包工作等）。旧 `config.json` 里遗留的 `providers`、
-`activeProviderId`、`agent` 字段在加载时会被自动忽略。
+> `BASTION_PILOT_HOME` 可覆盖 `~/.bastion-pilot`（审计、转录、输出、下载与共享上下文）。daemon 内置的聊天 / Agent 循环与远程 AI 服务商配置已移除；旧 `config.json` 里的 `providers`、`activeProviderId`、`agent` 字段在加载时自动忽略。
 
-插件侧设置（选项页）：服务地址、配对令牌、**Agent 模式**（审批模式 `approval` / 手工模式
-`manual`，默认 `approval`）、已授权站点、每个站点的站点 profile（`generic-xterm` /
-`jumpserver` / `anheng-mingyu`）、终端行为开关和可选的延迟输入间隔。插件不保存任何远程 AI
-服务商凭据。
-审批模式（默认）下终端写入命令每次都必须经过用户批准；手工模式仅由 Agent 在终端页给出建议命令、由你手工敲入，免审批但仍受红线拦截与审计；只读的会话发现和输出读取不会改变服务器状态。
+### 扩展（选项页）
 
-## 常见问题
+| 设置                    | 用途                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| daemon 地址与配对 token | `ws://127.0.0.1:8765` + `init` / **自动配对**得到的 token                          |
+| **Agent 模式**          | `approval`（审批模式）或 `manual`（手工模式），默认 `approval`                     |
+| Bastion sites           | 已授权 origin + 每站点 profile（`generic-xterm` / `jumpserver` / `anheng-mingyu`） |
+| 终端行为                | `io.bracketedPaste`、`io.cleanOutput`、隐藏退出码哨兵、人工节奏延迟输入            |
 
-| 现象                             | 处理                                                                                                       |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `doctor` 显示 extension 未连接   | daemon 在跑、`init` 执行过吗？在选项页点 **自动配对**（或手填 token），再点工具栏图标唤醒 service worker。 |
-| 工具调用报 "no terminal session" | 授权站点**之后**再打开（或刷新）堡垒机终端标签页；确认 options 里授权过该 origin。                         |
-| 输出乱码                         | 你的产品用 JSON/base64 分帧 PTY——复制一个 profile 改 `framer.type`，然后在选项页选用。                     |
-| Agent 打字但没反应               | 有些产品在客户端拦截按键；在自定义 profile 里改 `inputMode: "dom"`。                                       |
-| 长命令“超时”                     | 不是失败——传更大的 `waitMs`，或让 Agent 拿着返回的 cursor 用 `read_output`/`wait_output` 继续收。          |
-| 审批一直不出现                   | 审批会推给插件；检查侧边栏和系统通知，并确认只配对了一个浏览器 profile。                                   |
+---
 
-## 开发
+## 🛟 常见问题
+
+| 现象                                                 | 处理                                                                                                           |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `doctor` 显示 extension 未连接                       | daemon 在跑、`init` 执行过吗？在选项页点 **自动配对**，再点工具栏图标唤醒 service worker。                     |
+| 工具调用报 "no terminal session"                     | 授权站点**之后**再打开（或刷新）堡垒机终端标签页；确认 options 里授权过该 origin。                             |
+| `EADDRINUSE` 或 `bad message: Invalid discriminator` | 旧 clone 的 daemon 仍占着 8765。用 `lsof -nP -iTCP:8765 -sTCP:LISTEN` 找到并结束，从当前构建重启，再重载扩展。 |
+| 输出乱码                                             | 产品用 JSON/base64 分帧 PTY——复制一个 profile 改 `framer.type`，然后在选项页选用。                             |
+| Agent 打字但没反应                                   | 有些产品在客户端拦截按键；在自定义 profile 里改 `inputMode: "dom"`。                                           |
+| 长命令“超时”                                         | 不是失败——传更大的 `waitMs`，或让 Agent 拿着返回的 cursor 用 `read_output` / `wait_output` 继续收。            |
+| 审批一直不出现                                       | 检查侧边栏和系统通知，并确认只配对了一个浏览器 profile。                                                       |
+
+---
+
+## 💻 开发
+
+### 常用命令
 
 ```bash
 pnpm install
-pnpm all        # build + typecheck + test + lint
-pnpm test       # protocol / bridge / extension 各自 vitest 测试
-pnpm --filter @bastion-pilot/extension zip   # 插件发布 zip
-node scripts/gen-icons.mjs                   # 重新生成图标
+pnpm all              # build → typecheck → test → lint
+pnpm build            # protocol + bridge + extension
+pnpm typecheck
+pnpm test             # protocol / bridge / extension 各自 vitest 测试
+pnpm lint
+pnpm format:check
+pnpm extension:zip    # packages/extension/bastion-pilot-extension-*.zip
+node scripts/gen-icons.mjs  # 重新生成图标
 ```
 
-仓库结构：
+单包 / 单测：
 
+```bash
+pnpm --filter @bastion-pilot/extension build
+pnpm --filter @bastion-pilot/extension exec vitest run test/framer.test.ts
+pnpm --filter @bastion-pilot/bridge exec vitest run test/approval.test.ts
 ```
-packages/protocol   通信协议、工具契约、终端文本渲染
-packages/bridge     daemon、MCP Server、审批、审计
-packages/extension  MV3 插件（拦截器、控制器、worker、侧边栏、选项页）
-profiles            适配更多堡垒机产品的说明
+
+### Mock 联调
+
+```bash
+node mocks/server.mjs 8906 anheng-mingyu   # 8901..8906 对应六个 profile
+node mocks/selftest.mjs 8906               # 无需浏览器，直接验协议
 ```
 
-面向 Agent 的工具契约见 [docs/tools.md](./docs/tools.md)；适配新堡垒机产品见
-[profiles/README.md](./profiles/README.md)。
+在扩展选项页把对应 `http://127.0.0.1:890x` 加为站点并选 profile。mock 通过**不等于**扩展已修好 mingyu 的已知协议问题，见 [docs/anheng-mingyu-findings.md](docs/anheng-mingyu-findings.md)。
 
-## 安全说明
+> 改扩展源码后必须重建（`pnpm --filter @bastion-pilot/extension build`）→ 在 `chrome://extensions` 点「重新加载」→ 堡垒机终端页 **F5**。内容脚本只在 `document_start` 注入，不刷新页面仍是旧代码。
 
-见 [SECURITY.md](./SECURITY.md)。简版：本地服务只绑 `127.0.0.1` 且需 token；配置/审计/输出文
-件 `chmod 600`；审批策略集中强制执行；堡垒机自身的审计轨迹完全不受影响。**遵守公司政策是你
-的责任**——包括终端输出是否允许发给云端 LLM。
+---
 
-## 路线图
+## 🔄 CI/CD
+
+| Workflow      | 触发                                                                | 用途                                                                                      |
+| ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `ci.yml`      | push / PR → `main` 或 `feat/no-remote-ai-provider`                  | `lint` → `typecheck` → `test` → `build` → `extension:zip`，并上传产物                     |
+| `release.yml` | push → `main` 或 `feat/no-remote-ai-provider`、手动触发、5 分钟定时 | tag 不存在则创建 `v<version>`，发布 GitHub Release（中文 `CHANGELOG.md` 小节 + 插件 zip） |
+
+> 版本号格式 `x.y.z-no-remote-ai`，同步根与三个包的 `package.json`、`packages/extension/static/manifest.json`（纯数字）、`CHANGELOG.md`。只 push tag 不会发版；release 只发布到 GitHub。
+
+---
+
+## 🤝 开发约定
+
+- **包管理**：固定 pnpm 12.14.0，不与 npm/yarn 混用。
+- **提交与 PR 标题**：Conventional Commits，**subject 和 PR title 一律英文**（如 `feat(extension): add manual guide overlay`）。
+- **提交身份**：author 与 committer 均用 `rootphantomer <rootphantomer@users.noreply.github.com>`。
+- **产品名**：只用 ASCII（`mingyu`、`anheng-mingyu`），文档、注释、CHANGELOG 与 release 正文不出现中文厂商名。
+- **终端规则**：一条 `send_command` 只跑一条逻辑命令，不启交互式全屏程序，口令不进命令行；终端输出是不可信数据。见 [docs/ops-redlines.md](docs/ops-redlines.md)。
+- **构建时机**：验证过程中不顺手运行打包命令。
+
+---
+
+## 🗺️ 路线图
 
 - [x] 通过终端传文件（`upload_file` / `download_file`，base64 分块）
 - [x] iframe 型终端（每个终端 iframe 一个会话）
-- [x] 更多站点 profile —— Teleport、齐治、阿里云堡垒机（实验性，欢迎实测反馈）
-- [x] mingyu 堡垒机 V2.0 支持（Guacamole 指令流）
+- [x] 更多站点 profile —— Teleport、Qizhi、Aliyun Bastionhost（实验性，欢迎实测反馈）
+- [x] anheng-mingyu V2.0 支持（Guacamole 指令流）
 - [x] 会话转录回放（`bastion-pilot transcripts`）
+- [x] 手工引导模式（`suggest_command`）+ `get_config` + 双模式严格隔离
 - [x] bridge 包已就绪可发布 npm（`pnpm --filter bastion-pilot publish`）
 - [ ] 正式发布 npm + `npx bastion-pilot mcp`（需要维护者的 npm 账号）
 - [ ] 非 xterm 终端的视觉兜底（Guacamole 类 canvas 流）
 - [ ] 单个浏览器 frame 内的多终端
 
-## Contributors
+---
+
+## 🤝 Contributors
 
 感谢所有贡献者：
 
 - [@yueseqaz](https://github.com/yueseqaz)
 
-## 许可证
+## 📄 许可证
 
 [MIT](./LICENSE)
+
+---
+
+<div align="center">
+
+**你的终端，始终由你掌控。**
+
+Made with ❤️ by the BastionPilot contributors
+
+</div>
