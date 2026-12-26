@@ -74,11 +74,11 @@ V2.0 ship built in; anything xterm.js-based works with the generic profile.
 
 ## What you get
 
-| Brain                                | How to connect                                           |
-| ------------------------------------ | -------------------------------------------------------- |
-| Claude Code / Codex / any MCP client | `bastion-pilot mcp` (stdio) — recommended                |
-| Doubao Work / URL-only clients       | `bastion-pilot mcp-http` (Streamable HTTP)               |
-| Side panel                           | approvals with command purpose, read-only shared context |
+| Brain                                | How to connect                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------- |
+| Claude Code / Codex / any MCP client | `bastion-pilot mcp` (stdio) — recommended                                    |
+| Doubao Work / URL-only clients       | `bastion-pilot mcp-http` (Streamable HTTP)                                   |
+| Side panel                           | mode banner, shared context; approvals with command purpose in approval mode |
 
 BastionPilot has two explicit **agent execution modes**, selected on the extension's Settings
 (Options) page and never auto-switched from chat input:
@@ -130,7 +130,7 @@ Safety rails:
   terminal — except that redline suggestions are refused.
 - **Sites are opt-in.** The extension only runs on origins you explicitly grant in its options.
 - **Your compliance story is unchanged.** The bastion's own session recording keeps recording —
-  BastionPilot types like a human.
+  in approval mode BastionPilot types like a human; in manual mode you type every command yourself.
 
 ## Quickstart
 

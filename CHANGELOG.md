@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0-no-remote-ai] - 2026-12-26
+
+### 新增
+
+- 扩展设置页新增「Agent 模式」下拉：`approval`（审批模式，默认）与 `manual`（手工模式）。daemon 按扩展上报的模式硬拦截越模式工具调用并写入审计；MCP 会话按连接时的模式注册工具与 `instructions`，新增只读工具 `get_config` 可查询当前模式与允许的工具列表。
+- 手工模式新增 `suggest_command`：Agent 一次给出一条建议命令，在终端页浮卡展示命令与中文说明，由人手工敲入执行后点「已执行完，读取结果」返回该时段输出；全程不写终端、不加哨兵、免审批且不要求侧边栏打开，命中红线的建议直接拒绝、不弹卡片。
+- mock 新增 `strictUp` / `handshake` / `singleFrame` / `splitChar` / `closeAfter` 开关与 5 个自检用例，用于复现 `anheng-mingyu` 已知扩展侧协议问题。
+
+### 变更
+
+- 移除 daemon 内置 Agent 循环、聊天管理与远程 AI 服务商配置（`agentLoop` / `chatManager` / `providers` / `chat_*` 协议），对话全部发生在外部 MCP 客户端；侧边栏移除聊天输入与审批历史，改为模式横幅、共享上下文与审批模式下的审批卡片。
+
 ## [0.4.6-no-remote-ai] - 2026-12-24
 
 ### 新增

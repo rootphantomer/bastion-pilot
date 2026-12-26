@@ -91,11 +91,11 @@ function pickApprovalPurpose(
 }
 
 /**
- * Enforces the approval policy for every tool call, regardless of which brain
- * (MCP client or built-in agent) requested it:
- * The commercial product always asks for a decision for terminal-affecting
+ * Enforces the approval policy for every MCP tool call:
+ * In approval mode the product always asks for a decision for terminal-affecting
  * tools when `requireUserApproval` is enabled (the default). Legacy policy
  * modes remain available only for explicitly opted-out/compatibility configs.
+ * Manual-mode `suggest_command` is handled below (never writes to the terminal).
  */
 export class ApprovalEngine {
   constructor(

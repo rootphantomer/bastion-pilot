@@ -114,12 +114,18 @@ this.addEventListener('close', () => sockets.delete(socketId)); // 不 postMessa
 
 ## 三、mock 侧的绕行（不是修复）
 
-联调时为了能继续测插件功能，在 mock 侧做了三处兼容，**扩展本身的 bug 仍在**：
+联调时为了能继续测插件功能，在 mock 侧做了三处默认兼容，**扩展本身的 bug 仍在**：
 
 1. `mocks/server.mjs`：GB18030 模式下上行输入「UTF-8 优先、失败回退 GB18030」宽松解码；
 2. `mocks/server.mjs`：guacamole 横幅按行拆成多条 `tes`，凑够「≥2 帧」才能建会话；
 3. `mocks/anheng-mingyu.html`：检测到 `window.__bastionPilotInterceptor` 时，
    切换编码/重连改为刷新页面重建会话（绕开「一标签页一会话」）。
+
+`mocks/server.mjs` 现已提供严格开关关闭上述放宽并直接复现扩展侧问题，
+`mocks/selftest.mjs` 用例 #7–#11 对应 findings #1 / #2 / #4 / #5 / #6：
+`strictUp=1`（关闭 GB18030 上行宽松解码）、`singleFrame=1`（横幅合为单条 `tes`）、
+`splitChar=1`（GB18030 首字符跨帧）、`handshake=1`（握手门控）、
+`closeAfter=1`（下发横幅后主动关闭 socket）。开关细节见 `mocks/README.md`。
 
 ---
 
