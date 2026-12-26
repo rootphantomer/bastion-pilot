@@ -355,13 +355,3 @@ Thanks to everyone who has contributed:
 ## 📄 License
 
 [MIT](./LICENSE)
-
----
-
-<div align="center">
-
-**Your terminal stays yours.**
-
-Made with ❤️ by the BastionPilot contributors
-
-</div>

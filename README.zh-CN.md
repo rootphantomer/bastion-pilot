@@ -358,13 +358,3 @@ node mocks/selftest.mjs 8906               # 无需浏览器，直接验协议
 ## 📄 许可证
 
 [MIT](./LICENSE)
-
----
-
-<div align="center">
-
-**你的终端，始终由你掌控。**
-
-Made with ❤️ by the BastionPilot contributors
-
-</div>
