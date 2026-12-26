@@ -554,13 +554,21 @@ wss.on('connection', (ws, req) => {
   const guac = params.get('frame') === 'guacamole';
   const encoding = params.get('enc') === 'gb18030' ? 'gb18030' : 'utf-8';
   const frag = params.get('frag') === '1' || params.get('frag') === 'true';
+  const flag = (name) => params.get(name) === '1' || params.get(name) === 'true';
+  const strictUp = flag('strictUp');
+  const handshake = flag('handshake');
+  const singleFrame = flag('singleFrame');
+  const splitChar = flag('splitChar');
+  const closeAfter = flag('closeAfter');
   const shell = makeShell(params);
 
-  // raw PTY 字节 → guacamole 指令: <len>.tes,<len>.<base64>;（与 mingyu V2.0 一致）
-  const wrapGuac = (buf) => {
-    const b64 = encodePty(buf.toString('utf8'), encoding).toString('base64');
+  // 原始字节 → guacamole 指令: <len>.tes,<len>.<base64>;（与 mingyu V2.0 一致）
+  const wrapGuacBytes = (buf) => {
+    const b64 = buf.toString('base64');
     return `${3}.tes,${b64.length}.${b64};`;
   };
+  // raw PTY 字节先按 UTF-8 解读，再按会话编码编码成 guacamole 载荷
+  const wrapGuac = (buf) => wrapGuacBytes(encodePty(buf.toString('utf8'), encoding));
 
   // frag=1：把一条指令拆成多帧发送，验证扩展 framer 的 carry 缓冲
   const queue = [];
@@ -604,12 +612,7 @@ wss.on('connection', (ws, req) => {
     step();
   };
 
-  const sendPty = (buf) => {
-    if (!guac) {
-      ws.send(buf);
-      return;
-    }
-    const instruction = wrapGuac(buf);
+  const sendInstruction = (instruction) => {
     if (!frag) {
       ws.send(instruction);
       return;
@@ -617,12 +620,21 @@ wss.on('connection', (ws, req) => {
     queue.push(instruction);
     pump();
   };
+  const sendPty = (buf) => {
+    if (!guac) {
+      ws.send(buf);
+      return;
+    }
+    sendInstruction(wrapGuac(buf));
+  };
 
   // 解析上游 guacamole 指令流，抽取 tes 载荷（base64）得到终端输入
   const makeUpDecoder = () => {
     let carry = '';
+    let handshakeDone = !handshake;
     const gbDecoder = encoding === 'gb18030' ? new TextDecoder('gb18030') : null;
-    const utf8Strict = encoding === 'gb18030' ? new TextDecoder('utf-8', { fatal: true }) : null;
+    const utf8Strict =
+      encoding === 'gb18030' && !strictUp ? new TextDecoder('utf-8', { fatal: true }) : null;
     return (text) => {
       carry += text;
       const payloads = [];
@@ -672,7 +684,9 @@ wss.on('connection', (ws, req) => {
         }
         if (done) break;
         carry = carry.slice(pos);
-        if (elements[0] === 'tes' && elements[1]) {
+        if (elements[0] === 'size' || elements[0] === 'connect' || elements[0] === 'select') {
+          handshakeDone = true;
+        } else if (handshakeDone && elements[0] === 'tes' && elements[1]) {
           try {
             payloads.push(Buffer.from(elements[1], 'base64'));
           } catch {
@@ -683,7 +697,8 @@ wss.on('connection', (ws, req) => {
       }
       if (payloads.length === 0) return '';
       const bytes = Buffer.concat(payloads);
-      if (!gbDecoder || !utf8Strict) return bytes.toString('utf8');
+      if (!gbDecoder) return bytes.toString('utf8');
+      if (strictUp) return gbDecoder.decode(bytes, { stream: true });
       // 上行输入宽松解码：先按 UTF-8，失败再按 GB18030。
       // 扩展的 guacamole framer 目前固定用 UTF-8 发送输入（下游自动识别不回写），
       // 宽松处理可让 Agent 直接输入中文命令而不必先修扩展。
@@ -696,17 +711,38 @@ wss.on('connection', (ws, req) => {
   };
   const decodeUp = guac ? makeUpDecoder() : null;
 
-  // 横幅按行下发（真实 PTY 也是分块读出的）：guacamole 下每行一条 tes 指令，
-  // 避免"只有一帧文本"时扩展的终端识别启发式（需要 ≥2 个文本帧）漏掉会话。
   const bannerText = shell.banner();
   if (guac) {
-    const lines = bannerText.split('\r\n');
-    lines.forEach((line, index) => {
-      const piece = index === lines.length - 1 ? line : `${line}\r\n`;
-      if (piece) sendPty(Buffer.from(piece, 'utf8'));
-    });
+    if (splitChar && encoding === 'gb18030') {
+      // 把首个 GB18030 双字节字符从中间拆到两条 tes 指令，复现流式检测锁定误判
+      const bytes = encodePty(bannerText, encoding);
+      let cut = bytes.findIndex((b) => b >= 0x81);
+      if (cut >= 0) cut += 1;
+      if (cut > 0 && cut < bytes.length) {
+        sendInstruction(wrapGuacBytes(bytes.subarray(0, cut)));
+        sendInstruction(wrapGuacBytes(bytes.subarray(cut)));
+      } else {
+        sendInstruction(wrapGuacBytes(bytes));
+      }
+    } else if (singleFrame) {
+      // 整条横幅合为单条 tes 指令（复现"只有一帧文本"的会话识别边界）
+      sendPty(Buffer.from(bannerText, 'utf8'));
+    } else {
+      // 横幅按行下发（真实 PTY 也是分块读出的）：guacamole 下每行一条 tes 指令，
+      // 避免"只有一帧文本"时扩展的终端识别启发式（需要 ≥2 个文本帧）漏掉会话。
+      const lines = bannerText.split('\r\n');
+      lines.forEach((line, index) => {
+        const piece = index === lines.length - 1 ? line : `${line}\r\n`;
+        if (piece) sendPty(Buffer.from(piece, 'utf8'));
+      });
+    }
   } else {
     sendPty(encodePty(bannerText, encoding));
+  }
+  if (closeAfter) {
+    setTimeout(() => {
+      if (ws.readyState === 1) ws.close(1000, 'mock close after banner');
+    }, 80);
   }
   ws.on('message', (raw) => {
     const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);

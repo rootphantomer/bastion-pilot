@@ -11,6 +11,11 @@
  *   4. 括号粘贴 + 可见哨兵 — 扩展的 bracketed-paste 探针与 `echo __BP_..._$?__`
  *   5. printf 隐藏哨兵 — `\033[1A\033[2K\033___BP_...__\033\\` 的转义处理
  *   6. 分片下发（frag=1）— 一条指令拆多帧，客户端重组后仍可执行命令
+ *   7. strictUp=1 — GB18030 会话上行不做 UTF-8 回退，复现扩展固定 UTF-8 上行问题
+ *   8. singleFrame=1 — 横幅仅一条 tes，复现单帧文本识别边界
+ *   9. splitChar=1 — GB18030 首字符双字节跨两条 tes，复现流式编码探测误判
+ *  10. handshake=1 — 收到 size/connect/select 前忽略 tes
+ *  11. closeAfter=1 — 下发横幅后服务端主动关闭 socket
  *
  * 退出码 0 表示全部通过。
  */
@@ -37,12 +42,26 @@ function check(name, ok, detail) {
 function openSocket(query, encoding = 'utf-8') {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?${query}`);
-    const state = { ws, raw: '', text: '', bytes: Buffer.alloc(0), carry: '', frameCount: 0 };
+    const state = {
+      ws,
+      raw: '',
+      text: '',
+      bytes: Buffer.alloc(0),
+      tesBytes: [],
+      carry: '',
+      frameCount: 0,
+      closed: false,
+      closeCode: null,
+    };
     const decoder = encoding === 'gb18030' ? new TextDecoder('gb18030') : null;
     const guac = query.includes('frame=guacamole');
 
     ws.on('open', () => setTimeout(() => resolve(state), 60));
     ws.on('error', reject);
+    ws.on('close', (code) => {
+      state.closed = true;
+      state.closeCode = code;
+    });
     ws.on('message', (data) => {
       state.frameCount += 1;
       const isBuffer = Buffer.isBuffer(data);
@@ -57,6 +76,7 @@ function openSocket(query, encoding = 'utf-8') {
         if (match[2] !== 'tes') continue;
         const bytes = Buffer.from(match[4], 'base64');
         state.bytes = Buffer.concat([state.bytes, bytes]);
+        state.tesBytes.push(bytes);
         state.text += decoder ? decoder.decode(bytes, { stream: true }) : bytes.toString('utf8');
       }
     });
@@ -173,6 +193,112 @@ async function main() {
       (x) => x.text.includes('-rw-r--r--') && x.text.includes('deploy.log')
     );
     check('分片下发：指令跨帧重组', bannerOk && lsOk, `${s.frameCount} 个 WS 帧`);
+    closeSocket(s);
+  }
+
+  // 7. strictUp=1：GB18030 会话上行不再回退 UTF-8
+  {
+    const qs = new URLSearchParams({
+      host: 'web-01',
+      prompt: 'web-01 ~ $ ',
+      banner: 'mingyu strict up',
+      frame: 'guacamole',
+      enc: 'gb18030',
+      strictUp: '1',
+    }).toString();
+    const s = await openSocket(qs, 'gb18030');
+    const bannerOk = await waitFor(s, (x) => x.text.includes('web-01 ~ $'));
+    // 扩展 framer 实际发的是 UTF-8 上行；严格模式下中文不应被还原
+    s.ws.send(tes('echo 中文输出测试\r'));
+    const utf8Sent = await waitFor(s, (x) => x.text.includes('echo '));
+    check(
+      'strictUp=1：UTF-8 中文上行不还原（暴露扩展固定 UTF-8 上行）',
+      bannerOk && utf8Sent && !s.text.includes('中文输出测试')
+    );
+    closeSocket(s);
+
+    const g = await openSocket(qs, 'gb18030');
+    await waitFor(g, (x) => x.text.includes('web-01 ~ $'));
+    g.ws.send(tes('echo 中文输出测试\r', 'gb18030'));
+    const gbOk = await waitFor(g, (x) => x.text.includes('中文输出测试'));
+    check('strictUp=1：GB18030 上行仍正常', gbOk);
+    closeSocket(g);
+  }
+
+  // 8. singleFrame=1：横幅合为单条 tes
+  {
+    const qs = new URLSearchParams({
+      host: 'web-01',
+      prompt: 'web-01 ~ $ ',
+      banner: 'mingyu single frame',
+      frame: 'guacamole',
+      singleFrame: '1',
+    }).toString();
+    const s = await openSocket(qs);
+    const bannerOk = await waitFor(s, (x) => x.text.includes('web-01 ~ $'));
+    check(
+      'singleFrame=1：横幅仅 1 条 tes（单帧文本边界）',
+      bannerOk && s.tesBytes.length === 1 && s.frameCount === 1,
+      `${s.tesBytes.length} 条 tes / ${s.frameCount} 帧`
+    );
+    closeSocket(s);
+  }
+
+  // 9. splitChar=1：GB18030 首字符双字节跨两条 tes
+  {
+    const qs = new URLSearchParams({
+      host: 'web-01',
+      prompt: 'web-01 ~ $ ',
+      banner: 'mingyu GB18030 中文首字符',
+      frame: 'guacamole',
+      enc: 'gb18030',
+      splitChar: '1',
+    }).toString();
+    const s = await openSocket(qs, 'gb18030');
+    const bannerOk = await waitFor(s, (x) => x.text.includes('web-01 ~ $'));
+    const [first, second] = s.tesBytes;
+    const splitMidChar =
+      first?.length > 0 &&
+      second?.length > 0 &&
+      first[first.length - 1] >= 0x81 &&
+      second[0] >= 0x40 &&
+      second[0] <= 0xfe;
+    const joined = new TextDecoder('gb18030').decode(Buffer.concat([first, second]));
+    check(
+      'splitChar=1：GB18030 首字符双字节跨两条 tes（流式探测误判边界）',
+      bannerOk && splitMidChar && joined.includes('中文首字符'),
+      `首条 ${first?.length ?? 0} 字节 / 次条 ${second?.length ?? 0} 字节`
+    );
+    closeSocket(s);
+  }
+
+  // 10. handshake=1：收到 size/connect/select 前忽略 tes
+  {
+    const s = await openSocket(
+      'host=web-01&prompt=web-01%20~%20%24%20&frame=guacamole&handshake=1'
+    );
+    const bannerOk = await waitFor(s, (x) => x.text.includes('web-01 ~ $'));
+    s.ws.send(tes('echo before-size\r'));
+    await new Promise((r) => setTimeout(r, 100));
+    const gated = !s.text.includes('before-size');
+    s.ws.send('4.size,2.80,2.24;');
+    s.ws.send(tes('echo after-size\r'));
+    const afterOk = await waitFor(s, (x) => x.text.includes('after-size'));
+    check('handshake=1：size 指令前忽略 tes、之后放行', bannerOk && gated && afterOk);
+    closeSocket(s);
+  }
+
+  // 11. closeAfter=1：下发横幅后服务端主动关闭 socket
+  {
+    const s = await openSocket(
+      'host=web-01&prompt=web-01%20~%20%24%20&frame=guacamole&closeAfter=1'
+    );
+    const closed = await waitFor(s, (x) => x.closed);
+    check(
+      'closeAfter=1：横幅后服务端主动 close',
+      closed && s.text.includes('web-01 ~ $') && s.closeCode === 1000,
+      `closeCode=${s.closeCode}`
+    );
     closeSocket(s);
   }
 
