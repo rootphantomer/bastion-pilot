@@ -242,5 +242,3 @@ Initial release.
   with opt-in site grants, approval notifications.
 - Declarative site profiles (generic-xterm, JumpServer/koko) with raw/JSON/base64 framers.
 - CI (lint, typecheck, 86 tests, build, extension zip artifact, tagged releases).
-
-[0.1.0]: https://github.com/yueseqaz/bastion-pilot/releases/tag/v0.1.0

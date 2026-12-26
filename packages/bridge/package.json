@@ -27,7 +27,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yueseqaz/bastion-pilot.git"
+    "url": "git+https://github.com/rootphantomer/bastion-pilot.git"
   },
   "publishConfig": {
     "access": "public"
