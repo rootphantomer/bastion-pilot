@@ -2,6 +2,7 @@ import { ToolName, type SessionInfo } from '@bastion-pilot/protocol';
 import { normalizeOrigin, profileById, type SiteProfile } from '../profiles.js';
 import { isPtyLikeBytes, isRfbHandshake, isVncWebsockifyUrl } from './pty.js';
 import { TerminalSession } from './session.js';
+import { ManualGuideOverlay } from './manualGuideOverlay.js';
 import { pacingText, type PacingEvent } from '../pacing.js';
 
 /**
@@ -104,6 +105,7 @@ class TabController {
   private pacingTimer: ReturnType<typeof setInterval> | null = null;
   private pacingHideTimer: ReturnType<typeof setTimeout> | null = null;
   private pacingVisible = false;
+  private manualOverlay: ManualGuideOverlay | null = null;
 
   async start() {
     if (window.__bastionPilotController) return;
@@ -310,6 +312,11 @@ class TabController {
     return el;
   }
 
+  private closeManualOverlay() {
+    this.manualOverlay?.close();
+    this.manualOverlay = null;
+  }
+
   private hidePacing() {
     this.clearPacingTimers();
     this.removePacingEl();
@@ -362,6 +369,8 @@ class TabController {
       this.portRetryMs = 1_000;
       this.port.onDisconnect.addListener(() => {
         this.port = null;
+        this.session?.cancelManualCommand();
+        this.closeManualOverlay();
         setTimeout(() => this.connectPort(), this.portRetryMs);
         this.portRetryMs = Math.min(this.portRetryMs * 2, 10_000);
       });
@@ -474,6 +483,35 @@ class TabController {
         case ToolName.SendKey: {
           const ok = session.sendKey(String(params.key ?? ''));
           reply(ok, ok ? { ok } : undefined, ok ? undefined : `unsupported key`);
+          return;
+        }
+        case ToolName.SuggestCommand: {
+          const command = String(params.command ?? '');
+          const note = typeof params.note === 'string' ? params.note : '';
+          const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 180_000;
+          const result = await session.waitManualCommand(
+            { timeoutMs },
+            {
+              onStart: () => {
+                this.closeManualOverlay();
+                this.manualOverlay = new ManualGuideOverlay({
+                  command,
+                  note,
+                  timeoutMs,
+                  onConfirm: () => {
+                    session.confirmManualCommand();
+                  },
+                  onCancel: () => {
+                    session.cancelManualCommand();
+                  },
+                });
+              },
+              onSettle: () => {
+                this.closeManualOverlay();
+              },
+            }
+          );
+          reply(true, result);
           return;
         }
         case ToolName.GetScreen: {

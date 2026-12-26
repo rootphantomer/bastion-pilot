@@ -19,11 +19,18 @@
       <button id="open-options" class="icon-btn" title="打开设置">⚙</button>
     </header>
 
+    <div id="agent-mode-bar" class="agent-mode-bar mode-approval">
+      <span class="agent-mode-caption">当前模式</span>
+      <span id="agent-mode-badge" class="agent-mode-badge">加载中</span>
+      <span id="agent-mode-note" class="agent-mode-note">按当前设置执行</span>
+    </div>
+
     <main id="transcript" class="transcript">
       <div class="empty-hint">
         <p class="welcome-title">等待本地 Agent 活动</p>
         <p>
-          <strong>BastionPilot</strong> 在命令执行前显示审批卡片，并在这里显示 Agent 的共享上下文。
+          <strong>BastionPilot</strong>
+          <span id="empty-mode-desc-text">在这里显示 Agent 的共享上下文，命令执行方式取决于当前模式。</span>
         </p>
         <p>
           1. 启动本地服务：<code>bastion-pilot daemon</code><br />
@@ -46,10 +53,10 @@
       </div>
       <div id="approvals" class="approvals"></div>
       <div id="activity" class="activity" aria-live="polite">
-        <span class="activity-pulse"></span><span id="activity-text">就绪 · 等待审批</span>
+        <span class="activity-pulse"></span><span id="activity-text">就绪</span>
       </div>
       <div id="mode-status" class="mode-status">等待本地 Agent（MCP）</div>
-      <div class="panel-foot">工具操作会经过审批并写入审计日志</div>
+      <div id="panel-foot" class="panel-foot">所有工具调用都会写入审计日志</div>
     </footer>
 
     <script src="sidepanel.js"></script>

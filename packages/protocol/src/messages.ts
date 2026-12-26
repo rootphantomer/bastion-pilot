@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { RedlineWarningSchema } from './redlines.js';
+import { AgentModeSchema } from './tools.js';
 
 /**
  * Wire protocol v1 between BastionPilot daemons and their clients
- * (browser extension, MCP server process, side-panel chat).
+ * (browser extension, MCP server process, external brain clients).
  *
  * Every frame is a JSON envelope: { v, id, type, ts, payload }.
  */
@@ -38,6 +39,8 @@ export const HelloPayload = z.object({
   humanTyping: z.boolean().optional(),
   /** Extension setting: prefer an LLM-supplied approval purpose when available. */
   llmPurpose: z.boolean().optional(),
+  /** Extension setting: agent execution mode selected in the options page. */
+  agentMode: AgentModeSchema.optional(),
 });
 
 export const LocalAgentInfoSchema = z.object({
@@ -59,41 +62,6 @@ export const SessionInfoLikeSchema = z.object({
   createdAt: z.number(),
   lastActivityAt: z.number(),
 });
-
-export const ProviderInfoSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  model: z.string(),
-});
-
-/** Provider settings exchanged with the authenticated options page. */
-export const ProviderConfigSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().optional(),
-  baseUrl: z.string().url(),
-  apiKey: z.string(),
-  model: z.string().min(1),
-  stream: z.boolean().optional(),
-  temperature: z.number().min(0).max(2).optional(),
-  maxTokens: z.number().int().positive().optional(),
-});
-
-export const ProviderConfigsPayloadSchema = z.object({
-  providers: z.array(ProviderConfigSchema),
-  activeProviderId: z.string().nullable(),
-});
-
-/** Request a model list from an OpenAI-compatible endpoint before saving a provider. */
-export const ProviderModelsRequestSchema = z.object({
-  baseUrl: z.string().url(),
-  apiKey: z.string(),
-});
-
-export const ProviderModelsPayloadSchema = z.object({
-  models: z.array(z.string()),
-});
-
-export const ChatStopReasonSchema = z.enum(['end', 'aborted', 'error', 'max_iterations']);
 
 /* ---------------- client -> daemon ---------------- */
 
@@ -147,61 +115,6 @@ export const ClientMessage = z.discriminatedUnion('type', [
     v: z.literal(1),
     id: z.string(),
     ts: z.number(),
-    type: z.literal('providers_list_get'),
-    payload: z.object({}).passthrough(),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('provider_configs_get'),
-    payload: z.object({}).passthrough(),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('provider_configs_update'),
-    payload: ProviderConfigsPayloadSchema,
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('provider_models_get'),
-    payload: ProviderModelsRequestSchema,
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_new'),
-    payload: z.object({
-      providerId: z.string().optional(),
-      /** Bind this conversation to the terminal selected in the panel. */
-      sessionId: z.string().min(1).optional(),
-      /** Explicitly discard any persisted transcript and start clean. */
-      fresh: z.boolean().optional(),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_message'),
-    payload: z.object({ chatId: z.string(), text: z.string().min(1) }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_abort'),
-    payload: z.object({ chatId: z.string() }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
     type: z.literal('shared_context_append'),
     payload: z.object({
       role: z.enum(['user', 'assistant', 'tool', 'note']),
@@ -242,8 +155,6 @@ export const DaemonMessage = z.discriminatedUnion('type', [
     payload: z.object({
       daemonVersion: z.string(),
       sessions: z.array(SessionInfoLikeSchema),
-      providers: z.array(ProviderInfoSchema),
-      activeProviderId: z.string().nullable(),
     }),
   }),
   z.object({
@@ -274,104 +185,6 @@ export const DaemonMessage = z.discriminatedUnion('type', [
       callId: z.string(),
       ok: z.boolean(),
       data: z.unknown().optional(),
-      error: z.string().optional(),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('providers_list'),
-    payload: z.object({
-      providers: z.array(ProviderInfoSchema),
-      activeProviderId: z.string().nullable(),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('provider_configs'),
-    payload: ProviderConfigsPayloadSchema,
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('provider_configs_saved'),
-    payload: z.object({
-      activeProviderId: z.string().nullable(),
-      providerCount: z.number().int().nonnegative(),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('provider_models'),
-    payload: ProviderModelsPayloadSchema,
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_created'),
-    payload: z.object({ chatId: z.string() }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_replay'),
-    payload: z.object({
-      chatId: z.string(),
-      messages: z.array(
-        z.object({
-          role: z.enum(['user', 'assistant', 'tool']),
-          content: z.string(),
-        })
-      ),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_delta'),
-    payload: z.object({ chatId: z.string(), seq: z.number(), text: z.string() }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_tool_call'),
-    payload: z.object({
-      chatId: z.string(),
-      callId: z.string(),
-      tool: z.string(),
-      params: z.record(z.string(), z.unknown()),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_tool_result'),
-    payload: z.object({
-      chatId: z.string(),
-      callId: z.string(),
-      ok: z.boolean(),
-      summary: z.string(),
-    }),
-  }),
-  z.object({
-    v: z.literal(1),
-    id: z.string(),
-    ts: z.number(),
-    type: z.literal('chat_done'),
-    payload: z.object({
-      chatId: z.string(),
-      stopReason: ChatStopReasonSchema,
       error: z.string().optional(),
     }),
   }),

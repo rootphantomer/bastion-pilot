@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sentinelCommandFor } from '@bastion-pilot/protocol';
 import { TerminalSession, cleanTerminalEcho, type SessionOptions } from '../src/content/session.js';
 import type { PacingEvent } from '../src/pacing.js';
@@ -74,6 +74,109 @@ describe('TerminalSession', () => {
     expect(result.text).toContain('file1.txt');
     // The echoed `echo` line (with literal $?) must not have been matched early.
     expect(result.text).toContain('$?__');
+  });
+
+  async function flushMicrotasks(): Promise<void> {
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+  }
+
+  it('waitManualCommand never writes to the PTY and resolves only on explicit confirm', async () => {
+    const h = makeSession(false, false, {
+      humanTyping: true,
+      humanTypingDelayMs: 30_000,
+      cleanOutput: true,
+    });
+    h.feed('earlier-output\r\nuser@host:~# ');
+    let started = false;
+    let settled = false;
+    const promise = h.session
+      .waitManualCommand(
+        { timeoutMs: 2_000 },
+        {
+          onStart: () => {
+            started = true;
+          },
+        }
+      )
+      .then((r) => {
+        settled = true;
+        return r;
+      });
+    await flushMicrotasks();
+    expect(started).toBe(true);
+    expect(h.writes).toHaveLength(0);
+
+    // Output flowing without user confirmation must NOT resolve the wait.
+    h.feed('unexpected-background-line\r\n');
+    await flushMicrotasks();
+    expect(settled).toBe(false);
+
+    h.feed('df -h\r\n/dev/sda1 20G 5G\r\nuser@host:~# ');
+    expect(h.session.confirmManualCommand()).toBe(true);
+    const result = await promise;
+    expect(result.status).toBe('confirmed');
+    expect(result.text).toContain('df -h');
+    expect(result.text).toContain('/dev/sda1 20G');
+    expect(result.text).not.toContain('earlier-output');
+    expect(result.text).toContain('user@host:~#');
+    expect(h.writes).toHaveLength(0);
+    expect(h.session.confirmManualCommand()).toBe(false);
+  });
+
+  it('waitManualCommand supports cancel and deterministic timeout', async () => {
+    const h = makeSession();
+    const cancelPromise = h.session.waitManualCommand({ timeoutMs: 2_000 });
+    await flushMicrotasks();
+    expect(h.session.cancelManualCommand()).toBe(true);
+    expect(await cancelPromise).toMatchObject({ status: 'cancelled', text: '' });
+    expect(h.session.cancelManualCommand()).toBe(false);
+
+    vi.useFakeTimers();
+    try {
+      const timeoutPromise = h.session.waitManualCommand({ timeoutMs: 100 });
+      await flushMicrotasks();
+      vi.advanceTimersByTime(100);
+      const timedOut = await timeoutPromise;
+      expect(timedOut.status).toBe('timeout');
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it('waitManualCommand serializes concurrent cards one at a time in FIFO order', async () => {
+    const h = makeSession();
+    const events: string[] = [];
+    const p1 = h.session.waitManualCommand(
+      { timeoutMs: 2_000 },
+      {
+        onStart: () => events.push('start-1'),
+        onSettle: () => events.push('settle-1'),
+      }
+    );
+    const p2 = h.session.waitManualCommand(
+      { timeoutMs: 2_000 },
+      {
+        onStart: () => events.push('start-2'),
+        onSettle: () => events.push('settle-2'),
+      }
+    );
+    await flushMicrotasks();
+    expect(events).toEqual(['start-1']);
+
+    h.feed('first-output\r\n');
+    h.session.confirmManualCommand();
+    const r1 = await p1;
+    await flushMicrotasks();
+    expect(events).toEqual(['start-1', 'settle-1', 'start-2']);
+    expect(r1.text).toContain('first-output');
+
+    h.feed('second-output\r\n');
+    h.session.confirmManualCommand();
+    const r2 = await p2;
+    expect(events).toEqual(['start-1', 'settle-1', 'start-2', 'settle-2']);
+    expect(r2.text).toContain('second-output');
+    expect(r2.text).not.toContain('first-output');
   });
 
   it('reports non-zero exit codes', async () => {

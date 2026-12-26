@@ -108,6 +108,42 @@ body {
   color: var(--teal);
   border-color: var(--teal);
 }
+.agent-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--teal-soft);
+  font-size: 12px;
+}
+.agent-mode-caption {
+  color: var(--muted);
+  font-size: 11px;
+}
+.agent-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 12px;
+  background: var(--paper-strong);
+  color: var(--teal);
+  border: 1px solid rgba(8, 127, 120, 0.3);
+}
+.agent-mode-bar.mode-manual {
+  background: #fdf3e1;
+}
+.agent-mode-bar.mode-manual .agent-mode-badge {
+  color: #8f5b12;
+  border-color: rgba(183, 121, 31, 0.35);
+}
+.agent-mode-note {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
 .transcript {
   flex: 1;
   overflow-y: auto;

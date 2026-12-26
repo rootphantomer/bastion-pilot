@@ -10,6 +10,8 @@
 
 import { pacingText, type PacingEvent } from '../pacing.js';
 
+const SETTINGS_KEY = 'settings';
+
 interface StateMessage {
   kind: 'state';
   connected: boolean;
@@ -53,17 +55,25 @@ const port = chrome.runtime.connect({ name: 'panel' });
 
 const transcript = document.getElementById('transcript')!;
 const statusDot = document.getElementById('status-dot')!;
+const agentModeBar = document.getElementById('agent-mode-bar')!;
+const agentModeBadge = document.getElementById('agent-mode-badge')!;
+const agentModeNote = document.getElementById('agent-mode-note')!;
+const emptyModeDescText = document.getElementById('empty-mode-desc-text')!;
 const sessionSelect = document.getElementById('session-select') as HTMLSelectElement;
 const modeStatus = document.getElementById('mode-status')!;
 const approvalsEl = document.getElementById('approvals')!;
 const emptyHint = document.querySelector('.empty-hint');
 const activityEl = document.getElementById('activity')!;
 const activityText = document.getElementById('activity-text')!;
+const panelFootEl = document.getElementById('panel-foot')!;
 const pacingEl = document.getElementById('pacing')!;
 const pacingTextEl = document.getElementById('pacing-text')!;
 const pacingSkipBtn = document.getElementById('pacing-skip')!;
 
 let agentConnected = false;
+let currentAgentMode: 'approval' | 'manual' = 'approval';
+let initialModeLoaded = false;
+let lastState: StateMessage | null = null;
 let selectedSessionId = '';
 
 function postToBackground(message: unknown) {
@@ -140,7 +150,7 @@ function hidePacing() {
  * wait, so queued commands are shown in the order they will be consumed.
  */
 function renderPacing(event: PacingEvent) {
-  if (event.status === 'idle') {
+  if (currentAgentMode === 'manual' || event.status === 'idle') {
     hidePacing();
     return;
   }
@@ -181,6 +191,7 @@ function toolLabel(tool: string): string {
 
 function renderApprovals(approvals: StateMessage['approvals']) {
   approvalsEl.textContent = '';
+  if (!initialModeLoaded || currentAgentMode === 'manual') return;
   for (const approval of approvals) {
     const div = document.createElement('div');
     div.className = approval.redline ? 'approval redline' : 'approval';
@@ -224,7 +235,32 @@ function renderApprovals(approvals: StateMessage['approvals']) {
   }
 }
 
+function renderFooterStatus() {
+  if (!initialModeLoaded) {
+    panelFootEl.textContent = '所有工具调用都会写入审计日志';
+    setActivity('就绪');
+    return;
+  }
+  const manual = currentAgentMode === 'manual';
+  panelFootEl.textContent = manual
+    ? '命令由你手工执行，工具调用仍会写入审计日志'
+    : '工具操作会经过审批并写入审计日志';
+
+  if (!lastState || !lastState.connected) {
+    setActivity(
+      lastState ? '未连接本地服务 · 请打开设置' : manual ? '手工模式 · 等待建议命令' : '就绪 · 等待审批'
+    );
+    return;
+  }
+  if (!manual && lastState.approvals.length > 0) {
+    setActivity(`等待审批 · ${lastState.approvals.length} 项`, true);
+    return;
+  }
+  setActivity(manual ? '已连接 · 等待 Agent 给出建议命令' : '已连接 · 等待审批');
+}
+
 function renderState(state: StateMessage) {
+  lastState = state;
   if (state.connected) shownErrors.clear();
   agentConnected = state.agentConnected;
   statusDot.className = `dot ${state.connected ? 'dot-on' : 'dot-off'}`;
@@ -257,14 +293,7 @@ function renderState(state: StateMessage) {
   }
 
   renderApprovals(state.approvals);
-  setActivity(
-    !state.connected
-      ? '未连接本地服务 · 请打开设置'
-      : state.approvals.length > 0
-        ? `等待审批 · ${state.approvals.length} 项`
-        : '已连接 · 等待审批',
-    state.approvals.length > 0
-  );
+  renderFooterStatus();
 
   const hookHint = document.getElementById('hook-hint');
   if (hookHint) {
@@ -301,6 +330,41 @@ port.onMessage.addListener((msg: PortMessage) => {
     handleChatEvent(msg.message);
   } else if (msg.kind === 'pacing') {
     renderPacing(msg.state);
+  }
+});
+
+function renderAgentMode(value: unknown) {
+  currentAgentMode = value === 'manual' ? 'manual' : 'approval';
+  const manual = currentAgentMode === 'manual';
+  agentModeBar.classList.toggle('mode-manual', manual);
+  agentModeBar.classList.toggle('mode-approval', !manual);
+  agentModeBadge.textContent = manual ? '手工模式' : '审批模式';
+  agentModeNote.textContent = manual ? 'AI 给建议，手工敲入' : '写入工具需审批';
+  emptyModeDescText.textContent = manual
+    ? '只在终端页给出建议命令、由你手工敲入，这里显示 Agent 的共享上下文。'
+    : '在命令执行前显示审批卡片，并在这里显示 Agent 的共享上下文。';
+  renderApprovals(lastState?.approvals ?? []);
+  if (manual) hidePacing();
+  renderFooterStatus();
+}
+
+void chrome.storage.sync
+  .get(SETTINGS_KEY)
+  .then((stored) => {
+    const settings = stored[SETTINGS_KEY] as { agentMode?: unknown } | undefined;
+    initialModeLoaded = true;
+    renderAgentMode(settings?.agentMode);
+  })
+  .catch(() => {
+    initialModeLoaded = true;
+    renderAgentMode('approval');
+  });
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'sync' && changes[SETTINGS_KEY]) {
+    const next = changes[SETTINGS_KEY].newValue as { agentMode?: unknown } | undefined;
+    initialModeLoaded = true;
+    renderAgentMode(next?.agentMode);
   }
 });
 

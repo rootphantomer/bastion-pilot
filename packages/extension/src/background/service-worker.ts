@@ -9,9 +9,8 @@ import { pairUrlFromDaemonUrl } from '../pairing.js';
 
 /**
  * Service worker: the extension's single WebSocket client to the daemon.
- * Routes tool calls to the right tab, relays chat events to the side panel,
- * manages approval requests and keeps content scripts registered for the
- * sites the user granted.
+ * Routes tool calls to the right tab, relays approval requests to the side
+ * panel, and keeps content scripts registered for the sites the user granted.
  */
 
 const SETTINGS_KEY = 'settings';
@@ -28,6 +27,7 @@ interface Settings {
   defaultWaitMs?: number;
   humanTyping?: boolean;
   llmPurpose?: boolean;
+  agentMode?: 'approval' | 'manual';
 }
 
 interface PendingApproval {
@@ -52,6 +52,7 @@ const DEFAULTS: Settings = {
   sites: [],
   humanTyping: false,
   llmPurpose: false,
+  agentMode: 'approval',
 };
 
 async function loadSettings(): Promise<Settings> {
@@ -161,6 +162,7 @@ class DaemonConnection {
             version: chrome.runtime.getManifest().version,
             humanTyping: settings.humanTyping === true,
             llmPurpose: settings.llmPurpose === true,
+            agentMode: settings.agentMode === 'manual' ? 'manual' : 'approval',
           })
         )
       );

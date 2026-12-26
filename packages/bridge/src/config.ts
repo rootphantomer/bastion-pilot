@@ -13,18 +13,6 @@ export function resolveHome(): string {
 
 export type ApprovalMode = 'auto' | 'confirm' | 'readonly';
 
-export interface ProviderConfig {
-  id: string;
-  label?: string;
-  /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1 */
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  stream?: boolean;
-  temperature?: number;
-  maxTokens?: number;
-}
-
 export interface ApprovalConfig {
   mode: ApprovalMode;
   /** Require a visible user approval for every terminal-affecting tool. */
@@ -38,28 +26,9 @@ export interface BastionPilotConfig {
   server: { port: number; mcpHttpPort?: number };
   security: { token: string };
   approval: ApprovalConfig;
-  providers: ProviderConfig[];
-  activeProviderId: string | null;
-  agent: {
-    maxIterations: number;
-    systemPrompt?: string;
-    maxRetries: number;
-    contextToolChars: number;
-  };
   output: { maxInlineChars: number };
   transcripts: { enabled: boolean };
 }
-
-const providerSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().optional(),
-  baseUrl: z.string().url(),
-  apiKey: z.string(),
-  model: z.string().min(1),
-  stream: z.boolean().optional(),
-  temperature: z.number().min(0).max(2).optional(),
-  maxTokens: z.number().int().positive().optional(),
-});
 
 const configSchema = z.object({
   server: z
@@ -77,16 +46,6 @@ const configSchema = z.object({
       readonlyAllowlist: z.array(z.string()).optional(),
     })
     .optional(),
-  providers: z.array(providerSchema).optional(),
-  activeProviderId: z.string().nullable().optional(),
-  agent: z
-    .object({
-      maxIterations: z.number().int().min(1).max(100).optional(),
-      systemPrompt: z.string().optional(),
-      maxRetries: z.number().int().min(0).max(10).optional(),
-      contextToolChars: z.number().int().min(0).optional(),
-    })
-    .optional(),
   output: z.object({ maxInlineChars: z.number().int().min(500) }).optional(),
   transcripts: z.object({ enabled: z.boolean() }).optional(),
 });
@@ -101,9 +60,6 @@ export function defaultConfig(): BastionPilotConfig {
       confirmTimeoutMs: 120_000,
       readonlyAllowlist: [],
     },
-    providers: [],
-    activeProviderId: null,
-    agent: { maxIterations: 30, maxRetries: 2, contextToolChars: 2_000 },
     output: { maxInlineChars: 6000 },
     transcripts: { enabled: true },
   };
@@ -127,10 +83,6 @@ function mergeConfig(
     server: { ...base.server, ...user.server },
     security: { ...base.security, ...user.security },
     approval,
-    providers: user.providers ?? base.providers,
-    activeProviderId:
-      user.activeProviderId !== undefined ? user.activeProviderId : base.activeProviderId,
-    agent: { ...base.agent, ...user.agent },
     output: { ...base.output, ...user.output },
     transcripts: { ...base.transcripts, ...user.transcripts },
   };
@@ -142,7 +94,6 @@ export function configPaths(home: string) {
     config: path.join(home, 'config.json'),
     auditDir: path.join(home, 'audit'),
     outputsDir: path.join(home, 'outputs'),
-    chatsDir: path.join(home, 'chats'),
     transcriptsDir: path.join(home, 'transcripts'),
     sharedContext: path.join(home, 'shared-context.json'),
     downloadsDir: path.join(home, 'downloads'),
@@ -151,8 +102,7 @@ export function configPaths(home: string) {
 
 /**
  * Load config from `<home>/config.json`, creating it (with a fresh token) on
- * first run. The created file is chmod 600 because it contains the token and
- * provider API keys.
+ * first run. The created file is chmod 600 because it contains the pairing token.
  */
 export function loadConfig(home: string = resolveHome()): {
   config: BastionPilotConfig;

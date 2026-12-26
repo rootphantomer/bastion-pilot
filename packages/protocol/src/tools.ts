@@ -5,6 +5,7 @@ import { REDLINE_TOOL_NOTE } from './redlines.js';
 export const ToolName = {
   ListSessions: 'list_sessions',
   SendCommand: 'send_command',
+  SuggestCommand: 'suggest_command',
   ReadOutput: 'read_output',
   WaitOutput: 'wait_output',
   SendKey: 'send_key',
@@ -13,10 +14,23 @@ export const ToolName = {
   DownloadFile: 'download_file',
   GetSharedContext: 'get_shared_context',
   AppendSharedContext: 'append_shared_context',
+  GetConfig: 'get_config',
 } as const;
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
 
 export const TOOL_NAMES: ToolName[] = Object.values(ToolName);
+
+/**
+ * Agent execution mode chosen by the user in the extension Options page.
+ * - approval (default): original behavior — send_command and other write tools run with approval;
+ *   suggest_command is disabled.
+ * - manual: the human types commands by hand — suggest_command plus read/shared-context tools are
+ *   enabled, while send_command / send_key / upload_file / download_file are disabled.
+ */
+export type AgentMode = 'approval' | 'manual';
+export const AGENT_MODES: readonly AgentMode[] = ['approval', 'manual'];
+export const DEFAULT_AGENT_MODE: AgentMode = 'approval';
+export const AgentModeSchema = z.enum(['approval', 'manual']);
 
 const sessionId = z.string().min(1).describe('Terminal session id, as returned by list_sessions.');
 
@@ -36,6 +50,8 @@ const approvalPurpose = z
 /* ------------------------------------------------------------------ */
 
 export const ListSessionsParams = z.object({});
+
+export const GetConfigParams = z.object({});
 
 export const SendCommandParams = z.object({
   sessionId,
@@ -75,6 +91,41 @@ export const SendCommandParams = z.object({
         'into an interactive dialog (y/n confirmations, pager prompts).'
     ),
   purpose: approvalPurpose,
+});
+
+export const SuggestCommandParams = z.object({
+  sessionId,
+  command: z
+    .string()
+    .min(1)
+    .max(4_000)
+    .refine((value) => !/[\r\n]/.test(value), {
+      message: 'command must be one line; chain steps with && or ;',
+    })
+    .refine((value) => !/```/.test(value), {
+      message: 'command must not contain Markdown code fences',
+    })
+    .describe(
+      'One shell command for the HUMAN to type and run manually in the bastion terminal. ' +
+        'Shown on a floating card in the terminal page; never typed by BastionPilot.'
+    ),
+  note: z
+    .string()
+    .max(500)
+    .optional()
+    .describe(
+      'Optional short Chinese explanation shown on the card: why this command, what output to expect, ' +
+        'and impact/rollback context. Never put passwords, tokens or verification codes here.'
+    ),
+  timeoutMs: z
+    .number()
+    .int()
+    .min(5_000)
+    .max(600_000)
+    .optional()
+    .describe(
+      'How long to keep the card waiting for the user to confirm completion (default 180000, max 600000).'
+    ),
 });
 
 export const ReadOutputParams = z.object({
@@ -224,6 +275,15 @@ export const ListSessionsResult = z.object({
   sessions: z.array(SessionInfoSchema),
 });
 
+export const GetConfigResult = z.object({
+  mode: AgentModeSchema.describe('Active agent mode chosen in the BastionPilot extension options page.'),
+  approval: z.object({
+    mode: z.enum(['auto', 'confirm', 'readonly']),
+    requireUserApproval: z.boolean(),
+  }),
+  tools: z.array(z.string()).describe('Tool names callable in the current agent mode.'),
+});
+
 export const SendCommandResult = z.object({
   status: z
     .enum(['completed', 'quiet', 'timeout'])
@@ -238,6 +298,24 @@ export const SendCommandResult = z.object({
     .describe('Exit code of the command when status is "completed", else null.'),
   cursor: z.number(),
   text: z.string().describe('Output produced so far (rendered, escape sequences stripped).'),
+  hasMore: z.boolean(),
+});
+
+export const SuggestCommandResult = z.object({
+  status: z
+    .enum(['confirmed', 'cancelled', 'timeout'])
+    .describe(
+      'confirmed = user clicked "已执行完，读取结果" after running it; ' +
+        'cancelled = user clicked "结束引导" (stop suggesting commands and ask the user); ' +
+        'timeout = user did not confirm within timeoutMs (text may be incomplete).'
+    ),
+  nextCursor: z.number(),
+  text: z
+    .string()
+    .describe(
+      'Terminal text rendered after the suggestion was shown (includes echoed command and prompts; ' +
+        'no sentinel is attached, so exitCode is unknown. Password input has no echo and is not included).'
+    ),
   hasMore: z.boolean(),
 });
 
@@ -314,6 +392,25 @@ export const TOOLS: ToolDescriptor[] = [
       'password guessing), destructive deletes/formats, shutdown/reboot, bulk kills, firewall ' +
       'resets, or curl|bash. Ask the human for passwords or verification codes.',
     shape: SendCommandParams.shape,
+  },
+  {
+    name: ToolName.SuggestCommand,
+    title: 'Suggest a command for the user to type manually',
+    description:
+      'Manual mode only (disabled in approval mode — check get_config if unsure). ' +
+      'Show ONE suggested command on a floating card in the bastion terminal page ' +
+      'and wait for the HUMAN to type and execute it themselves. BastionPilot never writes to the ' +
+      'terminal socket or DOM, so this needs NO approval prompt and works even when the side panel is closed. ' +
+      'It resolves after the user clicks "已执行完，读取结果" on the card and returns the terminal output ' +
+      'captured since the card appeared. Loop by calling suggest_command once per step: analyze `text`, ' +
+      'then send the next single command. Never auto-repeat cards after "timeout"; if status is "cancelled", ' +
+      'stop suggesting and ask the user. Manual commands have no sentinel/exitCode (suggest `echo $?` when ' +
+      'exit status matters). Let the human type passwords/sudo credentials themselves — never include ' +
+      'secrets in command or note. Commands hitting ops redlines are REJECTED and never shown on a card: ' +
+      'do not suggest EDR-triggering probes (/dev/tcp, openssl s_client, nc/nmap), destructive deletes, ' +
+      'shutdown/reboot, security-agent stops or curl|bash; choose non-redline alternatives.' +
+      AUDIT_WARNING,
+    shape: SuggestCommandParams.shape,
   },
   {
     name: ToolName.ReadOutput,
@@ -401,7 +498,47 @@ export const TOOLS: ToolDescriptor[] = [
       'Use for the task plan, findings and final summary, not secrets or unverified current server state.',
     shape: AppendSharedContextParams.shape,
   },
+  {
+    name: ToolName.GetConfig,
+    title: 'Read active agent mode and available tools',
+    description:
+      'Read the BastionPilot agent mode ("approval" or "manual") selected in the extension Options page, ' +
+      'the local approval policy summary, and the exact list of tool names callable in the current mode. ' +
+      'Available in BOTH modes and works without any terminal tab. Call this when a session starts, ' +
+      'when the user says they switched modes, or before choosing between send_command and suggest_command.',
+    shape: GetConfigParams.shape,
+  },
 ];
+
+const SHARED_MODE_TOOLS: ReadonlySet<ToolName> = new Set([
+  ToolName.ListSessions,
+  ToolName.ReadOutput,
+  ToolName.WaitOutput,
+  ToolName.GetScreen,
+  ToolName.GetSharedContext,
+  ToolName.AppendSharedContext,
+  ToolName.GetConfig,
+]);
+
+const APPROVAL_ONLY_TOOLS: ReadonlySet<ToolName> = new Set([
+  ToolName.SendCommand,
+  ToolName.SendKey,
+  ToolName.UploadFile,
+  ToolName.DownloadFile,
+]);
+
+/** Whether `tool` may be invoked while the extension reports `mode`. */
+export function isToolAllowedInMode(tool: ToolName, mode: AgentMode): boolean {
+  if (SHARED_MODE_TOOLS.has(tool)) return true;
+  return mode === 'manual'
+    ? tool === ToolName.SuggestCommand
+    : APPROVAL_ONLY_TOOLS.has(tool);
+}
+
+/** Tools exposed (and permitted) in `mode`, in TOOLS order. */
+export function toolsForMode(mode: AgentMode): ToolName[] {
+  return TOOLS.filter((t) => isToolAllowedInMode(t.name, mode)).map((t) => t.name);
+}
 
 export const TOOL_MAP: ReadonlyMap<ToolName, ToolDescriptor> = new Map(
   TOOLS.map((t) => [t.name, t])

@@ -11,16 +11,18 @@ import {
   makeEnvelope,
   parseClientMessage,
   toolSchema,
-  ProviderConfigSchema,
+  DEFAULT_AGENT_MODE,
+  isToolAllowedInMode,
+  toolsForMode,
+  type AgentMode,
   type ClientMessage,
   type SessionInfo,
 } from '@bastion-pilot/protocol';
-import { configPaths, loadConfig, resolveHome, saveConfig } from './config.js';
+import { configPaths, loadConfig, resolveHome } from './config.js';
 import { AuditLogger } from './audit.js';
 import { OutputStore } from './outputStore.js';
 import { ApprovalEngine, type ApprovalSource } from './approval.js';
 import { renderToolResult } from './render.js';
-import { ChatManager } from './chatManager.js';
 import { FileTransfer, type CommandResultLike, type ReadResultLike } from './fileTransfer.js';
 import { TranscriptRecorder } from './transcripts.js';
 import { VERSION } from './version.js';
@@ -41,6 +43,7 @@ interface Conn {
   sessionIds: Set<string>;
   humanTyping?: boolean;
   llmPurpose?: boolean;
+  agentMode?: AgentMode;
 }
 
 export interface DaemonOptions {
@@ -70,7 +73,8 @@ interface ApprovalRecord {
 
 /**
  * The BastionPilot daemon: a localhost-only WebSocket hub that sits between
- * brains (MCP server process / built-in chat) and the browser extension.
+ * external brains (MCP server process for Claude Code / Codex / ...) and the
+ * browser extension.
  * Enforces approval policy, writes the audit log and truncates oversized
  * terminal output to local files.
  */
@@ -116,6 +120,14 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
 
   const extensionConns = () => [...state.conns.values()].filter((c) => c.role === 'extension');
 
+  /** Live agent mode reported by the extension's `hello` (default: approval). */
+  const currentAgentMode = (): AgentMode => {
+    const exts = extensionConns()
+      .filter((c) => c.ws.readyState === WebSocket.OPEN)
+      .sort((a, b) => b.connectedAt - a.connectedAt);
+    return exts[0]?.agentMode ?? DEFAULT_AGENT_MODE;
+  };
+
   const finishApproval = (
     requestId: string,
     decision: 'approved' | 'denied' | 'expired'
@@ -129,8 +141,8 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
   };
 
   const agentStatus = () => {
-    // The options page uses a short-lived brain-role connection only to read
-    // provider settings; it is not a local coding agent session.
+    // Options-page helper connections (options-page / options-test) are not
+    // local coding agent sessions.
     const brains = [...state.conns.values()].filter(
       (c) => c.role === 'brain' && c.name !== 'options-page' && c.name !== 'options-test'
     );
@@ -256,7 +268,11 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     }
     const callId = crypto.randomUUID();
     const timeoutMs =
-      tool === ToolName.SendCommand || tool === ToolName.WaitOutput ? 660_000 : 120_000;
+      tool === ToolName.SendCommand ||
+      tool === ToolName.WaitOutput ||
+      tool === ToolName.SuggestCommand
+        ? 660_000
+        : 120_000;
     return await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         state.toolPending.delete(callId);
@@ -397,6 +413,30 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     context: { agentId?: string } = {}
   ): Promise<unknown> => {
     if (!TOOL_MAP.has(tool as ToolName)) throw new Error(`unknown tool: ${tool}`);
+    const agentMode = currentAgentMode();
+    if (!isToolAllowedInMode(tool as ToolName, agentMode)) {
+      const t0 = Date.now();
+      const reason =
+        agentMode === 'manual'
+          ? `${tool} is disabled in manual mode (手工模式); it belongs to approval mode. ` +
+            'Use suggest_command to give the user one command at a time to type by hand, ' +
+            'and call get_config to re-check the active mode. If the user just changed the ' +
+            'mode in Settings, reconnect this MCP session so its tools and instructions match.'
+          : `${tool} is only available in manual mode (手工模式) and is disabled in approval mode (审批模式). ` +
+            'In approval mode run commands with send_command / send_key (subject to approval policy), ' +
+            'or ask the user to switch to 手工模式 in the extension options page and reconnect the MCP session.';
+      const rawRecord = (rawParams ?? {}) as Record<string, unknown>;
+      await auditAppend({
+        ok: false,
+        error: `blocked by agent mode (${agentMode}): ${reason}`,
+        params: rawParams ?? {},
+        sessionId: typeof rawRecord.sessionId === 'string' ? rawRecord.sessionId : undefined,
+        source,
+        tool,
+        startedAt: t0,
+      });
+      throw new Error(`Blocked by agent mode (${agentMode}): ${reason}`);
+    }
     const parsed = toolSchema(tool as ToolName).safeParse(rawParams ?? {});
     if (!parsed.success) {
       throw new Error(
@@ -406,6 +446,18 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
       );
     }
     const params = parsed.data as Record<string, unknown>;
+    if (tool === ToolName.GetConfig) {
+      return {
+        mode: agentMode,
+        approval: {
+          mode: config.approval.mode,
+          requireUserApproval:
+            config.approval.requireUserApproval === true ||
+            (config.approval.requireUserApproval === undefined && config.approval.mode === 'confirm'),
+        },
+        tools: toolsForMode(agentMode),
+      };
+    }
     if (tool === ToolName.GetSharedContext) {
       const requestedAgent =
         typeof params.targetAgentId === 'string' ? params.targetAgentId : context.agentId;
@@ -561,19 +613,6 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     return result;
   };
 
-  const chats = new ChatManager({
-    config,
-    chatsDir: paths.chatsDir,
-    executeTool: (source, tool, params) => executeTool(source, tool, params),
-    renderResult: renderToolResult,
-    sharedContext,
-    emit: (msg) => {
-      const ext = state.extension;
-      if (ext && ext.ws.readyState === WebSocket.OPEN) ext.ws.send(JSON.stringify(msg));
-    },
-    log,
-  });
-
   const server = http.createServer((req, res) => {
     const url = req.url ?? '/';
     if (url === '/pair' || url === '/pair/') {
@@ -618,12 +657,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
         // strings and /health is readable by any local process.
         sessionCount: state.sessions.size,
         approvalMode: config.approval.mode,
-        activeProviderId: config.activeProviderId,
-        providers: config.providers.map((p) => ({
-          id: p.id,
-          label: p.label ?? p.id,
-          model: p.model,
-        })),
+        agentMode: currentAgentMode(),
         uptimeS: Math.round((Date.now() - startedAt) / 1000),
       });
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -677,6 +711,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
           label: msg.payload.label,
           humanTyping: msg.payload.humanTyping === true,
           llmPurpose: msg.payload.llmPurpose === true,
+          ...(msg.payload.agentMode ? { agentMode: msg.payload.agentMode } : {}),
           connectedAt: Date.now(),
         };
         state.conns.set(conn.id, conn);
@@ -685,12 +720,6 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
         sendTo(conn, 'welcome', {
           daemonVersion: VERSION,
           sessions: [...state.sessions.values()],
-          providers: config.providers.map((p) => ({
-            id: p.id,
-            label: p.label || p.id,
-            model: p.model,
-          })),
-          activeProviderId: config.activeProviderId,
         });
         if (conn.role === 'extension') {
           sendTo(conn, 'agent_status', agentStatus());
@@ -760,122 +789,6 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
         }
         break;
       }
-      case 'providers_list_get': {
-        sendTo(conn, 'providers_list', {
-          providers: chats.providers(),
-          activeProviderId: config.activeProviderId,
-        });
-        break;
-      }
-      case 'provider_configs_get': {
-        if (conn.role !== 'brain') {
-          sendTo(conn, 'error', { message: 'only brain clients may read provider settings' });
-          break;
-        }
-        sendTo(conn, 'provider_configs', {
-          providers: config.providers,
-          activeProviderId: config.activeProviderId,
-        });
-        break;
-      }
-      case 'provider_configs_update': {
-        if (conn.role !== 'brain') {
-          sendTo(conn, 'error', { message: 'only brain clients may update provider settings' });
-          break;
-        }
-        try {
-          const payload = msg.payload;
-          const providers = payload.providers.map((provider) =>
-            ProviderConfigSchema.parse(provider)
-          );
-          const ids = new Set<string>();
-          for (const provider of providers) {
-            if (ids.has(provider.id)) throw new Error(`duplicate provider id: ${provider.id}`);
-            ids.add(provider.id);
-          }
-          if (payload.activeProviderId !== null && !ids.has(payload.activeProviderId)) {
-            throw new Error('activeProviderId must match one of the configured providers');
-          }
-          config.providers = providers;
-          config.activeProviderId = payload.activeProviderId;
-          saveConfig(config, home);
-          sendTo(conn, 'provider_configs_saved', {
-            activeProviderId: config.activeProviderId,
-            providerCount: config.providers.length,
-          });
-          // Keep the side panel's provider labels in sync for connected clients.
-          for (const panel of [...state.conns.values()].filter((c) => c.role === 'extension')) {
-            sendTo(panel, 'providers_list', {
-              providers: chats.providers(),
-              activeProviderId: config.activeProviderId,
-            });
-          }
-        } catch (err) {
-          sendTo(conn, 'error', {
-            message: `could not save provider settings: ${(err as Error).message}`,
-          });
-        }
-        break;
-      }
-      case 'provider_models_get': {
-        if (conn.role !== 'brain') {
-          sendTo(conn, 'error', { message: 'only brain clients may request provider models' });
-          break;
-        }
-        try {
-          const baseUrl = msg.payload.baseUrl.replace(/\/+$/, '');
-          const response = await fetch(`${baseUrl}/models`, {
-            headers: {
-              authorization: `Bearer ${msg.payload.apiKey}`,
-              accept: 'application/json',
-            },
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (!response.ok) {
-            throw new Error(`provider returned HTTP ${response.status}`);
-          }
-          const body = (await response.json()) as {
-            data?: Array<{ id?: unknown } | string>;
-            models?: Array<{ id?: unknown } | string>;
-          };
-          const entries = Array.isArray(body.data) ? body.data : body.models;
-          const models = Array.isArray(entries)
-            ? entries
-                .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
-                .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
-                .map((id) => id.trim())
-            : [];
-          const uniqueModels = [...new Set(models)].sort((a, b) => a.localeCompare(b));
-          if (uniqueModels.length === 0) throw new Error('provider returned no models');
-          sendTo(conn, 'provider_models', { models: uniqueModels });
-        } catch (err) {
-          sendTo(conn, 'error', {
-            message: `could not fetch provider models: ${(err as Error).message}`,
-          });
-        }
-        break;
-      }
-      case 'chat_new': {
-        const session = chats.create(
-          msg.payload.providerId,
-          msg.payload.sessionId,
-          msg.payload.fresh === true
-        );
-        sendTo(conn, 'chat_created', { chatId: session.id });
-        const replay = chats.replayPayload(session);
-        if (replay.messages.length > 0) sendTo(conn, 'chat_replay', replay);
-        break;
-      }
-      case 'chat_message': {
-        chats
-          .submit(msg.payload.chatId, msg.payload.text)
-          .catch((err) => sendTo(conn, 'error', { message: (err as Error).message }));
-        break;
-      }
-      case 'chat_abort': {
-        chats.abort(msg.payload.chatId);
-        break;
-      }
       case 'shared_context_append': {
         if (conn.role !== 'extension') {
           sendTo(conn, 'error', { message: 'only the browser panel may append panel messages' });
@@ -932,12 +845,6 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
   log.info(
     `daemon listening on ws://127.0.0.1:${actualPort} (approval mode: ${config.approval.mode}, v${VERSION})`
   );
-  if (config.providers.length === 0) {
-    log.info(
-      'no AI provider configured — the built-in side-panel chat stays disabled until you add ' +
-        'one to the config; MCP clients (Claude Code, Codex, ...) work regardless'
-    );
-  }
 
   const close = async (): Promise<void> => {
     clearInterval(pingTimer);

@@ -52,7 +52,7 @@ ANSI/OSC 转义序列被剥离，`\r`/`\b` 的覆盖语义被正确应用（进�
 “命令完成标记不脏屏”后，哨兵会擦掉自己的回显行，并把退出码塞进 APC 转义串（终端会吞掉、不显示），
 让堡垒机画面看起来就像人手动敲了这条命令。交互场景由静默检测和超时兜底。扩展设置里的“简短命令和延迟输入”会在批准之后、输入之前为每条 `send_command`（含首条）增加固定等待，侧边栏和终端页面都会显示
 倒计时；命令按批准顺序逐条消费（FIFO），`send_key`、只读工具和文件传输的内部命令不受影响。
-开启“简短命令和延迟输入”后，AI（`mcp` / `agent`）发起的单条 `send_command` 最多允许 2 个连接符
+开启“简短命令和延迟输入”后，MCP 客户端发起的单条 `send_command` 最多允许 2 个连接符
 （`&&`、`||`、`;`、`|`、`&`、换行各算 1 个，引号内和转义字符不计），超过会直接拒绝并把原因返回 AI。
 
 **产品差异被压进很薄的 profile。** WebSocket 传输层是通用的；分帧方式（raw / JSON / base64 /
@@ -67,20 +67,39 @@ xterm.js 系的产品用通用 profile 即可。
 | 豆包工作等只能填 URL 的客户端         | `bastion-pilot mcp-http`（Streamable HTTP）             |
 | 侧边栏                                | 审批卡片（含命令功能说明）+ 本地 Agent 的只读共享上下文 |
 
-暴露给 Agent 的工具：`list_sessions`、`send_command`、`read_output`、`wait_output`、
-`send_key`、`get_screen`、`upload_file`、`download_file` —— 完整契约见
-[docs/tools.md](./docs/tools.md)。
+扩展设置页提供明确的 **Agent 模式** 选择（二选一，不会根据聊天内容自动切换）：
+
+- **审批模式（`approval`，默认）** —— 以前的所有行为都归在这里。Agent 可调用
+  `send_command`、`send_key`、`upload_file`、`download_file`，写入类工具走审批策略
+  （`auto` / `confirm` / `readonly` + 白名单，默认 `confirm` + 逐条人工批准）。此模式不开放
+  `suggest_command`。
+- **手工模式（`manual`）** —— Agent 不碰任何终端写入工具（`send_command` 等四个写入工具既不
+  出现在 MCP 工具列表里，daemon 也会硬拦截）。Agent 用 `suggest_command` 一次给一条建议命令：
+  堡垒机终端页弹出建议命令卡片（含中文说明），由你手工敲入执行后点「已执行完，读取结果」，
+  Agent 拿到这段输出再给下一条建议。扩展全程不向终端写入任何内容，因此**免审批、不要求打开
+  侧边栏**；命中运维红线的建议会被直接拒绝，不会弹出卡片。遇到 sudo 或需要输入密码口令时，
+  由你直接在终端输入，密码无回显、不会进入返回结果。
+
+两种模式都可用的工具：`list_sessions`、`read_output`、`wait_output`、`get_screen`、
+`get_shared_context`、`append_shared_context`，以及读取当前模式的 `get_config`。审批模式共
+11 个工具，手工模式共 8 个工具 —— 完整契约见 [docs/tools.md](./docs/tools.md)。
+
+Agent 连上 MCP 时如何知道模式：在扩展选项页切换模式后，扩展会立即重连 daemon 并在 `hello`
+握手里上报当前模式。MCP 客户端连上时（`bastion-pilot mcp` stdio，或 `mcp-http` 每个新建 HTTP
+会话），MCP Server 从 daemon 读取当前模式，再据此生成该会话的 **工具列表** 和 **MCP 初始化提示词
+（instructions）**，Agent 一上来就知道该走审批写入还是手工引导。**会话中途改模式需要重连 MCP
+会话**（或新开一个 MCP 连接）：旧会话保留连接时的工具列表和提示词，同时 daemon 会按扩展实时上报
+的最新模式拦截越权工具；拿不准时可调 `get_config` 核对。
 
 安全机制：
 
-- **审批对所有大脑一视同仁。** `auto` / `confirm` / `readonly` + 白名单三档，在 bridge 层强制生
-  效。默认 `confirm`：每条会改状态的命令都等你在侧边栏或系统通知里点一下。审批卡片和系统通知会
-  显示命令的功能说明（如“执行脚本与命令”“查看文件内容”），便于确认命令用途。
+- **审批在 bridge 层统一生效（仅审批模式的写入工具）。** `auto` / `confirm` / `readonly` + 白名单三档，在 bridge 层强制生效。默认 `confirm`：每条会改状态的命令都等你在侧边栏或系统通知里点一下。审批卡片和系统通知会显示命令的功能说明（如“执行脚本与命令”“查看文件内容”），便于确认命令用途。
 - **每次调用都留痕。** 一行 JSONL 对应一次工具调用，写在 `~/.bastion-pilot/audit/`。
 - **只读的永远只读。** `list_sessions`、`read_output`、`wait_output`、`get_screen` 永远不需要审
-  批。
+  批。`suggest_command` 也从不向终端写入（由你自己敲），同样免审批，但命中红线的建议会被拒
+  绝展示。
 - **站点访问完全 opt-in。** 插件只在你明确授权的 origin 上运行。
-- **合规轨迹不变。** 堡垒机自己的会话录像照常工作——BastionPilot 像人一样打字。
+- **合规轨迹不变。** 堡垒机自己的会话录像照常工作——审批模式下 BastionPilot 像人一样打字，手工模式则完全由你本人敲入。
 
 ## 快速开始
 
@@ -187,17 +206,18 @@ Claude Code / Codex 自己的客户端里对话，并配好 `bastion-pilot mcp`�
 | `approval.requireUserApproval` | `true`    | 默认所有命令、按键和文件操作都必须由面板明确批准     |
 | `approval.confirmTimeoutMs`    | `120000`  | 审批超时即拒绝                                       |
 | `approval.readonlyAllowlist`   | `[]`      | 正则列表；`readonly` 模式下命中的命令放行            |
-| `providers[]`                  | `[]`      | daemon 内置聊天的 Provider（插件不暴露）             |
-| `activeProviderId`             | `null`    | daemon 内置循环使用的 Provider                       |
-| `agent.maxIterations`          | `30`      | daemon 内置 Agent 循环上限                           |
-| `agent.systemPrompt`           | 内置      | 替换 daemon 默认的安全优先提示词                     |
 | `output.maxInlineChars`        | `6000`    | 超过则截断 + 落盘                                    |
 | `transcripts.enabled`          | `true`    | 按会话记录终端转录到 `~/.bastion-pilot/transcripts/` |
 
-插件侧设置（选项页）：服务地址、配对令牌、已授权站点、每个站点的站点 profile
-（`generic-xterm` / `jumpserver` / `anheng-mingyu`）、终端行为开关和可选的延迟输入间隔。
-插件不保存任何远程 AI 服务商凭据。
-终端命令在默认严格模式下每次都必须经过用户批准；只读的会话发现和输出读取不会改变服务器状态。
+BastionPilot 已移除 daemon 内置聊天 / 内置 Agent 循环与远程 AI 服务商配置，对话全部发生在外部
+MCP 客户端（Claude Code、Codex、豆包工作等）。旧 `config.json` 里遗留的 `providers`、
+`activeProviderId`、`agent` 字段在加载时会被自动忽略。
+
+插件侧设置（选项页）：服务地址、配对令牌、**Agent 模式**（审批模式 `approval` / 手工模式
+`manual`，默认 `approval`）、已授权站点、每个站点的站点 profile（`generic-xterm` /
+`jumpserver` / `anheng-mingyu`）、终端行为开关和可选的延迟输入间隔。插件不保存任何远程 AI
+服务商凭据。
+审批模式（默认）下终端写入命令每次都必须经过用户批准；手工模式仅由 Agent 在终端页给出建议命令、由你手工敲入，免审批但仍受红线拦截与审计；只读的会话发现和输出读取不会改变服务器状态。
 
 ## 常见问题
 
@@ -215,7 +235,7 @@ Claude Code / Codex 自己的客户端里对话，并配好 `bastion-pilot mcp`�
 ```bash
 pnpm install
 pnpm all        # build + typecheck + test + lint
-pnpm test       # protocol / bridge / extension 共 123 个测试
+pnpm test       # protocol / bridge / extension 各自 vitest 测试
 pnpm --filter @bastion-pilot/extension zip   # 插件发布 zip
 node scripts/gen-icons.mjs                   # 重新生成图标
 ```
@@ -224,7 +244,7 @@ node scripts/gen-icons.mjs                   # 重新生成图标
 
 ```
 packages/protocol   通信协议、工具契约、终端文本渲染
-packages/bridge     daemon、MCP Server、内置 Agent 循环、审批、审计
+packages/bridge     daemon、MCP Server、审批、审计
 packages/extension  MV3 插件（拦截器、控制器、worker、侧边栏、选项页）
 profiles            适配更多堡垒机产品的说明
 ```

@@ -106,6 +106,28 @@ describe('extension removal smoke', () => {
     expect(source).not.toContain('apiKey');
   });
 
+  it('selects agent mode via a dropdown and hides approval-only sections in manual mode', () => {
+    const html = readStatic('options.html');
+    expect(html).toMatch(
+      /<select id="agent-mode">[\s\S]*value="approval"[\s\S]*value="manual"[\s\S]*<\/select>/
+    );
+    expect(html).not.toContain('id="agent-mode-approval"');
+    expect(html).not.toContain('id="agent-mode-manual"');
+    expect(html).toContain('id="terminal-behavior-section"');
+    expect(html).toContain('id="approval-settings-section"');
+    expect(html.indexOf('id="agent-mode-section"')).toBeLessThan(
+      html.indexOf('id="terminal-behavior-section"')
+    );
+    expect(html.indexOf('id="terminal-behavior-section"')).toBeLessThan(
+      html.indexOf('id="approval-settings-section"')
+    );
+
+    const options = readSource('options/main.ts');
+    expect(options).toContain("getElementById('agent-mode')");
+    expect(options).toContain("terminalBehaviorSection.classList.toggle('hidden'");
+    expect(options).toContain("approvalSettingsSection.classList.toggle('hidden'");
+  });
+
   it('exposes the hidden-sentinel switch on the options page', () => {
     const html = readStatic('options.html');
     expect(html).toContain('id="hidden-sentinel"');
@@ -258,7 +280,26 @@ describe('extension removal smoke', () => {
     expect(html).not.toContain('id="approval-history"');
     expect(html).toContain('id="activity"');
     expect(html).toContain('id="mode-status"');
+    expect(html).toContain('id="agent-mode-bar"');
+    expect(html).toContain('id="agent-mode-badge"');
+    expect(html).toContain('id="panel-foot"');
+    expect(html).toContain('id="empty-mode-desc-text"');
     expect(html).toContain('panel-footer');
+
+    const panelSource = readSource('sidepanel/main.ts');
+    expect(panelSource).toContain('chrome.storage.onChanged.addListener');
+    expect(panelSource).toContain("renderAgentMode(next?.agentMode)");
+    expect(panelSource).toContain('renderFooterStatus();');
+    expect(panelSource).toContain('命令由你手工执行，工具调用仍会写入审计日志');
+    expect(panelSource).toContain('工具操作会经过审批并写入审计日志');
+    expect(panelSource).toContain('只在终端页给出建议命令、由你手工敲入');
+    expect(panelSource).toContain('在命令执行前显示审批卡片');
+    expect(panelSource).toContain("!initialModeLoaded || currentAgentMode === 'manual'");
+    expect(panelSource).toContain('renderApprovals(lastState?.approvals ?? []);');
+
+    // Static markup is painted before chrome.storage resolves: keep it free of approval-only words.
+    const staticText = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ');
+    expect(staticText).not.toMatch(/审批|批准/);
   });
 
   it('keeps approvals and live shared context while dropping panel chat and history', () => {

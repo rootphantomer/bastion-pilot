@@ -51,8 +51,23 @@
         <p class="hint" id="permission-hint"></p>
       </section>
 
-      <section>
-        <h2><span>03</span> 终端行为</h2>
+      <section id="agent-mode-section">
+        <h2><span>03</span> 工作模式</h2>
+        <label>
+          工作模式
+          <select id="agent-mode">
+            <option value="approval">审批模式（默认）</option>
+            <option value="manual">手工模式</option>
+          </select>
+        </label>
+        <p id="agent-mode-hint" class="hint">
+          审批模式（默认）：agent 通过 MCP 调用写入工具并由你审批，可使用下方终端行为与审批设置。
+        </p>
+        <p id="agent-mode-result" class="result"></p>
+      </section>
+
+      <section id="terminal-behavior-section">
+        <h2><span>04</span> 终端行为</h2>
         <label class="toggle-row">
           <input id="hidden-sentinel" type="checkbox" />
           <span>
@@ -84,8 +99,8 @@
         <p id="human-typing-result" class="result"></p>
       </section>
 
-      <section>
-        <h2><span>04</span> 审批与审计</h2>
+      <section id="approval-settings-section">
+        <h2><span>05</span> 审批与审计</h2>
         <p class="hint">
           审批与审计由本地服务统一控制。默认严格模式会在每条终端命令、按键和文件操作前
           显示审批卡片；未批准或超时都会拒绝执行。高级用户可在
@@ -107,10 +122,10 @@
       </section>
 
       <section class="agent-card">
-        <h2><span>05</span> 本地 Agent 与会话</h2>
+        <h2><span>06</span> 本地 Agent 与会话</h2>
         <p class="hint">
           Claude Code、Codex 等本地 Agent 可以通过 MCP
-          使用同一个终端、审批和审计链路，并通过共享上下文工具与侧边栏继续同一项工作。
+          使用同一个终端与审计链路（审批模式下还共享审批链路），并通过共享上下文工具与侧边栏继续同一项工作。
         </p>
         <div class="agent-steps">
           <code>bastion-pilot mcp</code>

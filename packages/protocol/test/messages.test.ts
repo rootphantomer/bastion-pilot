@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeEnvelope, parseClientMessage, parseDaemonMessage } from '../src/messages.js';
-import { TOOL_NAMES, toolSchema } from '../src/tools.js';
+import { TOOL_NAMES, isToolAllowedInMode, toolSchema, toolsForMode } from '../src/tools.js';
 
 describe('messages', () => {
   it('round-trips a hello message', () => {
@@ -56,17 +56,35 @@ describe('messages', () => {
     }
   });
 
-  it('round-trips a provider model discovery request', () => {
-    const request = makeEnvelope('provider_models_get', {
-      baseUrl: 'https://api.example.com/v1',
-      apiKey: 'secret',
-    });
-    const parsedRequest = parseClientMessage(JSON.parse(JSON.stringify(request)));
-    expect(parsedRequest.ok).toBe(true);
+  it('rejects removed built-in chat and provider client messages', () => {
+    for (const type of [
+      'provider_models_get',
+      'provider_configs_get',
+      'provider_configs_update',
+      'chat_new',
+      'chat_message',
+      'chat_abort',
+    ]) {
+      const env = makeEnvelope(type, {});
+      expect(parseClientMessage(JSON.parse(JSON.stringify(env))).ok).toBe(false);
+    }
+  });
 
-    const response = makeEnvelope('provider_models', { models: ['alpha', 'beta'] });
-    const parsedResponse = parseDaemonMessage(JSON.parse(JSON.stringify(response)));
-    expect(parsedResponse.ok).toBe(true);
+  it('round-trips agentMode in hello and rejects invalid modes', () => {
+    for (const agentMode of ['approval', 'manual'] as const) {
+      const parsed = parseClientMessage(
+        makeEnvelope('hello', { token: 't', role: 'extension', name: 'ext', agentMode })
+      );
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok && parsed.message.type === 'hello') {
+        expect(parsed.message.payload.agentMode).toBe(agentMode);
+      }
+    }
+    expect(
+      parseClientMessage(
+        makeEnvelope('hello', { token: 't', role: 'extension', name: 'ext', agentMode: 'bogus' })
+      ).ok
+    ).toBe(false);
   });
 
   it('round-trips an approval request with a redline warning', () => {
@@ -132,7 +150,7 @@ describe('messages', () => {
     for (const name of TOOL_NAMES) {
       const schema = toolSchema(name);
       expect(schema.safeParse({}).success).toBe(
-        name === 'list_sessions' || name === 'get_shared_context'
+        name === 'list_sessions' || name === 'get_shared_context' || name === 'get_config'
       );
     }
     expect(toolSchema('send_command').safeParse({ sessionId: 's', command: 'ls' }).success).toBe(
@@ -151,5 +169,48 @@ describe('messages', () => {
       internal: true,
     });
     expect(parsed).not.toHaveProperty('internal');
+  });
+
+  it('validates suggest_command params and result shapes', () => {
+    expect(
+      toolSchema('suggest_command').safeParse({
+        sessionId: 's',
+        command: 'df -h',
+        note: '查看磁盘空间',
+        timeoutMs: 120_000,
+      }).success
+    ).toBe(true);
+    expect(toolSchema('suggest_command').safeParse({ sessionId: 's' }).success).toBe(false);
+    expect(
+      toolSchema('suggest_command').safeParse({ sessionId: 's', command: 'ls\nid' }).success
+    ).toBe(false);
+    expect(
+      toolSchema('suggest_command').safeParse({ sessionId: 's', command: 'ls', timeoutMs: 100 })
+        .success
+    ).toBe(false);
+  });
+
+  it('partitions tools cleanly between approval mode and manual mode', () => {
+    const approvalTools = toolsForMode('approval');
+    const manualTools = toolsForMode('manual');
+    expect(approvalTools).toContain('send_command');
+    expect(approvalTools).toContain('send_key');
+    expect(approvalTools).toContain('upload_file');
+    expect(approvalTools).toContain('download_file');
+    expect(approvalTools).toContain('get_config');
+    expect(approvalTools).not.toContain('suggest_command');
+    expect(manualTools).toContain('suggest_command');
+    expect(manualTools).toContain('get_config');
+    for (const writeTool of ['send_command', 'send_key', 'upload_file', 'download_file'] as const) {
+      expect(manualTools).not.toContain(writeTool);
+      expect(isToolAllowedInMode(writeTool, 'manual')).toBe(false);
+    }
+    // Every registered tool is reachable in at least one mode; get_config works in both.
+    for (const name of TOOL_NAMES) {
+      expect(
+        isToolAllowedInMode(name, 'approval') || isToolAllowedInMode(name, 'manual')
+      ).toBe(true);
+    }
+    expect(toolSchema('get_config').safeParse({}).success).toBe(true);
   });
 });

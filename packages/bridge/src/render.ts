@@ -1,10 +1,12 @@
 import {
   DownloadFileResult,
+  GetConfigResult,
   GetScreenResult,
   ListSessionsResult,
   ReadOutputResult,
   SendCommandResult,
   SendKeyResult,
+  SuggestCommandResult,
   ToolName,
   UploadFileResult,
   WaitOutputResult,
@@ -12,8 +14,8 @@ import {
 } from '@bastion-pilot/protocol';
 
 /**
- * Renders validated tool results as plain text for MCP clients / the built-in
- * agent loop. Output size is already bounded by the OutputStore before this.
+ * Renders validated tool results as plain text for MCP clients.
+ * Output size is already bounded by the OutputStore before this.
  */
 export function renderToolResult(tool: string, data: unknown): string {
   try {
@@ -48,6 +50,37 @@ export function renderToolResult(tool: string, data: unknown): string {
         const output = cleanCommandOutput(r.text).trim();
         return `status: ${status}\n${output || '(no output)'}${
           r.hasMore ? `\nmore output available (cursor ${r.cursor})` : ''
+        }`;
+      }
+      case ToolName.GetConfig: {
+        const r = GetConfigResult.parse(data);
+        return (
+          `agent mode: ${r.mode} (${r.mode === 'manual' ? '手工模式' : '审批模式'})\n` +
+          `approval policy: mode=${r.approval.mode}, requireUserApproval=${r.approval.requireUserApproval}\n` +
+          `available tools in this mode: ${r.tools.join(', ')}\n` +
+          (r.mode === 'manual'
+            ? 'Use suggest_command one command at a time and analyze the returned output. Approval-mode write tools (send_command, send_key, upload_file, download_file) are disabled.'
+            : 'Use send_command / send_key etc. (subject to approval policy). suggest_command is only available in manual mode.') +
+          '\nIf this mode differs from the mode stated in your session instructions, ask the user to reconnect the MCP session after changing the setting.'
+        );
+      }
+      case ToolName.SuggestCommand: {
+        const r = SuggestCommandResult.parse(data);
+        if (r.status === 'cancelled') {
+          return (
+            'status: cancelled — the user ended manual command guidance. ' +
+            'Do NOT suggest or run further commands; ask the user how to proceed.'
+          );
+        }
+        const header =
+          r.status === 'confirmed'
+            ? 'status: confirmed — the user ran the suggested command manually and clicked done ' +
+              '(manual commands have no sentinel, so exitCode is unknown; output includes echoed command and prompt)'
+            : 'status: timeout — the user did not click done before timeoutMs elapsed; output below may be incomplete. ' +
+              'Do NOT push the same card again in a loop; ask the user for progress or retry with a longer timeoutMs.';
+        const output = cleanCommandOutput(r.text).trim();
+        return `${header}\n${output || '(no terminal output captured)'}${
+          r.hasMore ? `\nmore output available (cursor ${r.nextCursor})` : ''
         }`;
       }
       case ToolName.ReadOutput: {

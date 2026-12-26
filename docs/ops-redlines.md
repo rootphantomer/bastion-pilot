@@ -1,6 +1,6 @@
 # 服务器操作红线（BastionPilot 内置精简版）
 
-适用范围：所有通过 BastionPilot 执行的服务端操作，包括外部 MCP 客户端（Claude Code / Codex）和内置 chat agent。规则同时下发到 MCP 工具描述、agent system prompt，并在 daemon 审批引擎里做确定性拦截。命中红线的调用**不会绕过审批**：审批卡片会显示“违反红线，需二次确认”，按钮变为“二次确认并批准”。
+适用范围：所有通过 BastionPilot 执行的服务端操作，均来自外部 MCP 客户端（Claude Code / Codex / 豆包工作等），按扩展设置页的 Agent 模式分为审批模式（`approval`）和手工模式（`manual`）。规则下发到 MCP 工具描述与 MCP `instructions`，并在 daemon 侧做确定性拦截。审批模式下命中红线的写入调用**不会绕过审批**：审批卡片会显示“违反红线，需二次确认”，按钮变为“二次确认并批准”；手工模式下 `suggest_command` 命中红线的建议直接拒绝，不弹卡片。
 
 完整版由团队统一维护；本文件只保留随仓库发布所需的精简规则。规则变更时以完整版为准，并同步更新本文件。
 

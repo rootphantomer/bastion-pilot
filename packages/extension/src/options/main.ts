@@ -24,6 +24,7 @@ interface Settings {
   humanTyping?: boolean;
   humanTypingDelayMs?: number;
   llmPurpose?: boolean;
+  agentMode?: 'approval' | 'manual';
 }
 
 const DEFAULTS: Settings = {
@@ -34,6 +35,7 @@ const DEFAULTS: Settings = {
   humanTyping: false,
   humanTypingDelayMs: DEFAULT_HUMAN_TYPING_DELAY_MS,
   llmPurpose: false,
+  agentMode: 'approval',
 };
 
 const urlInput = document.getElementById('daemon-url') as HTMLInputElement;
@@ -53,6 +55,18 @@ const humanTypingDelayInput = document.getElementById('human-typing-delay') as H
 const humanTypingResult = document.getElementById('human-typing-result') as HTMLElement;
 const llmPurposeInput = document.getElementById('llm-purpose') as HTMLInputElement;
 const llmPurposeResult = document.getElementById('llm-purpose-result') as HTMLElement;
+const agentModeSelect = document.getElementById('agent-mode') as HTMLSelectElement;
+const agentModeHint = document.getElementById('agent-mode-hint') as HTMLElement;
+const agentModeResult = document.getElementById('agent-mode-result') as HTMLElement;
+const terminalBehaviorSection = document.getElementById('terminal-behavior-section') as HTMLElement;
+const approvalSettingsSection = document.getElementById('approval-settings-section') as HTMLElement;
+
+const AGENT_MODE_HINTS: Record<'approval' | 'manual', string> = {
+  approval:
+    '审批模式（默认）：agent 通过 MCP 调用 send_command 等写入工具，由你在侧边栏或系统通知审批。下方显示「终端行为」和「审批与审计」设置；此模式下不开放 suggest_command。',
+  manual:
+    '手工模式：agent 不调用写入工具，只用 suggest_command 在堡垒机终端页给出建议命令，由你手工敲入执行后点「已执行完，读取结果」。审批专属功能开关已隐藏（原值保留，切回审批模式恢复）。',
+};
 document.querySelector('.ver')!.textContent = `v${chrome.runtime.getManifest().version}`;
 
 let settings: Settings = { ...DEFAULTS };
@@ -73,7 +87,26 @@ async function load() {
     Math.round((settings.humanTypingDelayMs ?? DEFAULT_HUMAN_TYPING_DELAY_MS) / 1_000)
   );
   llmPurposeInput.checked = settings.llmPurpose === true;
+  applyAgentModeVisibility();
   renderSites();
+}
+
+function applyAgentModeVisibility() {
+  const mode = settings.agentMode === 'manual' ? 'manual' : 'approval';
+  settings.agentMode = mode;
+  agentModeSelect.value = mode;
+  const hidden = mode === 'manual';
+  terminalBehaviorSection.classList.toggle('hidden', hidden);
+  approvalSettingsSection.classList.toggle('hidden', hidden);
+  agentModeHint.textContent = AGENT_MODE_HINTS[mode];
+
+  let index = 0;
+  for (const section of document.querySelectorAll<HTMLElement>('main.wrap > section')) {
+    if (section.classList.contains('hidden')) continue;
+    index += 1;
+    const badge = section.querySelector('h2 span');
+    if (badge) badge.textContent = String(index).padStart(2, '0');
+  }
 }
 
 async function save() {
@@ -181,6 +214,26 @@ llmPurposeInput.addEventListener('change', () => {
       llmPurposeResult.className = 'result err';
     });
 });
+
+function saveAgentMode() {
+  settings.agentMode = agentModeSelect.value === 'manual' ? 'manual' : 'approval';
+  applyAgentModeVisibility();
+  agentModeResult.textContent = '正在保存…';
+  agentModeResult.className = 'result';
+  chrome.storage.sync
+    .set({ [SETTINGS_KEY]: settings })
+    .then(() => {
+      agentModeResult.textContent =
+        '已保存，当前模式立即生效；已连上的 MCP 会话可调 get_config 核对，重连 MCP 可刷新工具列表。';
+      agentModeResult.className = 'result ok';
+    })
+    .catch((err) => {
+      agentModeResult.textContent = `保存失败：${(err as Error).message}`;
+      agentModeResult.className = 'result err';
+    });
+}
+
+agentModeSelect.addEventListener('change', saveAgentMode);
 
 testBtn.addEventListener('click', () => {
   const url = urlInput.value.trim() || DEFAULTS.daemonUrl;

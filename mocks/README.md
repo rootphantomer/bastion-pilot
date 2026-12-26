@@ -43,6 +43,11 @@ node mocks/server.mjs 8906 anheng-mingyu
 | `frame=guacamole` | 下行/上行改为 Guacamole 指令流 `<len>.tes,<len>.<base64>;`（mingyu V2.0 样式）                         |
 | `enc=gb18030`     | guacamole 载荷按 GB18030 编解码（默认 UTF-8）；中文即 GB18030 字节，供扩展 `textEncoding: "auto"` 识别 |
 | `frag=1`          | 把一条 guacamole 指令拆成多帧下发，覆盖扩展 framer 的 carry 重组路径                                   |
+| `strictUp=1`      | GB18030 会话上行只按 GB18030 解码，关闭 UTF-8 回退（暴露扩展固定 UTF-8 上行，见 findings #1）          |
+| `handshake=1`     | 收到 `size`/`connect`/`select` 指令前忽略 `tes`（覆盖握手门控与终端尺寸同步，见 findings #6）          |
+| `singleFrame=1`   | 横幅合为单条 `tes` 指令，复现「只有一帧文本」的会话识别边界（findings #2）                             |
+| `splitChar=1`     | GB18030 首字符双字节跨两条 `tes` 指令，复现流式编码探测误判（findings #5）                             |
+| `closeAfter=1`    | 下发横幅后服务端主动关闭 socket，复现断连未被感知（findings #4）                                       |
 
 原生帧（无 `frame`）为 raw PTY 字节（UTF-8，`\r\n` 换行）。
 
@@ -66,7 +71,8 @@ node mocks/selftest.mjs 8906
 ```
 
 不依赖浏览器，直接验证：raw 帧收发、guacamole/UTF-8、guacamole/GB18030 双向编码、
-括号粘贴 + 可见哨兵、printf 隐藏哨兵、分片下发重组。
+括号粘贴 + 可见哨兵、printf 隐藏哨兵、分片下发重组，以及上述严格模式开关
+（`strictUp` / `singleFrame` / `splitChar` / `handshake` / `closeAfter`）对扩展真实行为的复现。
 
 ## 已知问题（anheng-mingyu profile）
 
