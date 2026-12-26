@@ -1,6 +1,6 @@
 {
   "name": "bastion-pilot",
-  "version": "0.5.0-no-remote-ai",
+  "version": "0.1.0-no-remote-ai",
   "type": "module",
   "description": "BastionPilot local bridge: daemon (WS hub, approvals, audit) + MCP server for external AI agents. Bring AI agents to bastion-host web terminals.",
   "license": "MIT",
