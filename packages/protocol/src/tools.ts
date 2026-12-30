@@ -107,7 +107,7 @@ export const SuggestCommandParams = z.object({
     })
     .describe(
       'One shell command for the HUMAN to type and run manually in the bastion terminal. ' +
-        'Shown on a floating card in the terminal page; never typed by BastionPilot.'
+        'Shown as a card in the BastionPilot side panel; never typed by BastionPilot.'
     ),
   note: z
     .string()
@@ -305,7 +305,7 @@ export const SuggestCommandResult = z.object({
   status: z
     .enum(['confirmed', 'cancelled', 'timeout'])
     .describe(
-      'confirmed = user clicked "已执行完，读取结果" after running it; ' +
+      'confirmed = user clicked "已执行完，喂给 AI" after running it; ' +
         'cancelled = user clicked "结束引导" (stop suggesting commands and ask the user); ' +
         'timeout = user did not confirm within timeoutMs (text may be incomplete).'
     ),
@@ -398,10 +398,10 @@ export const TOOLS: ToolDescriptor[] = [
     title: 'Suggest a command for the user to type manually',
     description:
       'Manual mode only (disabled in approval mode — check get_config if unsure). ' +
-      'Show ONE suggested command on a floating card in the bastion terminal page ' +
+      'Show ONE suggested command as a card in the BastionPilot side panel ' +
       'and wait for the HUMAN to type and execute it themselves. BastionPilot never writes to the ' +
-      'terminal socket or DOM, so this needs NO approval prompt and works even when the side panel is closed. ' +
-      'It resolves after the user clicks "已执行完，读取结果" on the card and returns the terminal output ' +
+      'terminal socket or DOM, so this needs NO approval prompt (the side panel must stay open to show the card). ' +
+      'It resolves after the user clicks "已执行完，喂给 AI" on the card and returns the terminal output ' +
       'captured since the card appeared. Loop by calling suggest_command once per step: analyze `text`, ' +
       'then send the next single command. Never auto-repeat cards after "timeout"; if status is "cancelled", ' +
       'stop suggesting and ask the user. Manual commands have no sentinel/exitCode (suggest `echo $?` when ' +

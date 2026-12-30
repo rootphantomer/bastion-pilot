@@ -5,7 +5,7 @@
 
 ## 0. 三条硬约束
 
-1. **扩展与 daemon 都不提供内置 AI 服务商/聊天**：没有 API Key 配置、没有侧边栏聊天输入、没有 daemon 内置 agent loop / `agentLoop` / `chatManager` / `providers` / `chat_*` 协议。对话只发生在 Codex / Claude Code 等外部 MCP 客户端；侧边栏只做模式提示、只读共享上下文与审批模式下的审批确认（无聊天输入、无审批历史）。不要新增 provider / chat / 内置循环入口。执行模式只有设置页的两种：`approval`（审批模式，默认）和 `manual`（手工模式）。
+1. **扩展与 daemon 都不提供内置 AI 服务商/聊天**：没有 API Key 配置、没有侧边栏聊天输入、没有 daemon 内置 agent loop / `agentLoop` / `chatManager` / `providers` / `chat_*` 协议。对话只发生在 Codex / Claude Code 等外部 MCP 客户端；侧边栏只做模式提示、只读共享上下文、审批模式下的审批确认，以及手工模式下的建议命令展示与结果回传（无聊天输入、无审批历史）。不要新增 provider / chat / 内置循环入口。执行模式只有设置页的两种：`approval`（审批模式，默认）和 `manual`（手工模式）。
 2. **产品名只用 ASCII**：`mingyu`、`anheng-mingyu`。文档、注释、CHANGELOG、release 正文都不要出现中文厂商名。
 3. **改扩展后必须重建并重载**：`pnpm --filter @bastion-pilot/extension build` → `chrome://extensions` 点「重新加载」→ 堡垒机终端页 **F5**。content script 只在 `document_start` 注入；不刷新页面就还是旧代码/旧上下文。
 
@@ -75,7 +75,7 @@ node packages/bridge/dist/cli.js doctor   # daemon / extension / session 数
   `upload_file`、`download_file`（走 `approval` 策略）。审批模式不开放 `suggest_command`。
 - 手工模式 `manual`（共 8 个）：上述 7 个 + `suggest_command`。手工模式不开放任何写入工具。
 
-- `suggest_command`（手工引导）：在终端页弹浮动卡片给出一条建议命令，由人手工敲入执行，用户点「已执行完，读取结果」后返回该时段输出，agent 再据此发下一条。扩展全程不写终端、不加哨兵，因此免审批且不要求侧边栏打开；命中红线的建议直接拒绝、不弹卡片；返回 `status` 为 `confirmed` / `cancelled` / `timeout`（`cancelled` 时停止继续下发，先问用户）。
+- `suggest_command`（手工引导）：在右侧栏给出一条建议命令，由人手工敲入执行，用户点「已执行完，喂给 AI」后返回该时段输出，agent 再据此发下一条（需保持侧边栏打开）。扩展全程不写终端、不加哨兵，因此免审批；命中红线的建议直接拒绝、不显示卡片；返回 `status` 为 `confirmed` / `cancelled` / `timeout`（`cancelled` 时停止继续下发，先问用户）。
 
 **模式下发与读取链路（不要绕过）**：
 
@@ -85,11 +85,13 @@ node packages/bridge/dist/cli.js doctor   # daemon / extension / session 数
    `/health` 暴露 `agentMode`；`get_config` 由 daemon 本地直接回答（不依赖终端标签页），并在 `executeTool`
    按 `isToolAllowedInMode` 对越模式调用做审计 + 抛错硬拦截。
 3. MCP 连接时（`runMcpServer` stdio 一次；`runMcpHttpServer` 每个新 HTTP 会话一次）调用
-   `fetchAgentModeAtConnect` 读取 `get_config`，再用 `createMcpServer(hub, mode)` 只注册当前模式允许的
-   工具，并用 `buildMcpInstructions(mode)` 写入 `instructions`。
-4. **会话中途切模式**：扩展会自动重连 daemon（新 `hello` 生效，daemon 立即按新模式拦截工具），但已建立的
-   MCP 会话**不会热更新**工具列表与 `instructions` —— 用户需重连 MCP 会话；agent 也可调 `get_config`
-   发现模式已变并提示重连。
+   `fetchAgentModeAtConnect` 读取 `get_config`，再用 `createMcpServer(hub, mode)` 注册全部 12 个工具并
+   仅启用当前模式允许的工具；`buildMcpInstructions()` 为双模式通用的静态初始化提示词（MCP 规范不允许
+   运行中改 `instructions`），要求 agent 先调 `get_config` 读取实时模式。
+4. **会话中途切模式**：扩展重连 daemon 并在 `hello` 上报新模式，daemon 按新模式立即拦截工具并向所有
+   `brain` 连接广播 `agent_mode_changed`；`HubClient` 通知 `createMcpServer` 切换 `RegisteredTool.enabled`
+   并发送 `notifications/tools/list_changed`，MCP 会话**无需重连**即可来回切换模式（前提是客户端支持
+   `tools/list_changed`；若未刷新，调 `get_config` 可得知实时模式，daemon 硬拦截仍生效）。
 
 ## 4. 审批与会话（容易踩）
 

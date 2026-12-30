@@ -87,6 +87,25 @@ describe('messages', () => {
     ).toBe(false);
   });
 
+  it('round-trips agent_mode_changed and welcome agentMode', () => {
+    for (const mode of ['approval', 'manual'] as const) {
+      const changed = parseDaemonMessage(makeEnvelope('agent_mode_changed', { mode }));
+      expect(changed.ok).toBe(true);
+      if (changed.ok && changed.message.type === 'agent_mode_changed') {
+        expect(changed.message.payload.mode).toBe(mode);
+      }
+
+      const welcome = parseDaemonMessage(
+        makeEnvelope('welcome', { daemonVersion: '0.1.1', sessions: [], agentMode: mode })
+      );
+      expect(welcome.ok).toBe(true);
+      if (welcome.ok && welcome.message.type === 'welcome') {
+        expect(welcome.message.payload.agentMode).toBe(mode);
+      }
+    }
+    expect(parseDaemonMessage(makeEnvelope('agent_mode_changed', { mode: 'bogus' })).ok).toBe(false);
+  });
+
   it('round-trips an approval request with a redline warning', () => {
     const env = makeEnvelope('approval_request', {
       requestId: 'req-1',

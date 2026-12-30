@@ -7,6 +7,7 @@ import {
   toolSchema,
   parseDaemonMessage,
   makeEnvelope,
+  type AgentMode,
   type DaemonMessage,
   type SessionInfo,
 } from '@bastion-pilot/protocol';
@@ -73,6 +74,22 @@ export class HubClient {
   private connectWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
 
   sessions: SessionInfo[] = [];
+  agentMode: AgentMode | undefined;
+
+  private modeListeners = new Set<(mode: AgentMode) => void>();
+
+  onAgentModeChange(listener: (mode: AgentMode) => void): () => void {
+    this.modeListeners.add(listener);
+    return () => {
+      this.modeListeners.delete(listener);
+    };
+  }
+
+  private setAgentMode(mode: AgentMode | undefined) {
+    if (!mode || mode === this.agentMode) return;
+    this.agentMode = mode;
+    for (const listener of this.modeListeners) listener(mode);
+  }
 
   constructor(
     private readonly opts: HubClientOptions,
@@ -175,6 +192,11 @@ export class HubClient {
     switch (msg.type) {
       case 'welcome': {
         this.sessions = msg.payload.sessions;
+        this.setAgentMode(msg.payload.agentMode);
+        break;
+      }
+      case 'agent_mode_changed': {
+        this.setAgentMode(msg.payload.mode);
         break;
       }
       case 'ping':

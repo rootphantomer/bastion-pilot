@@ -280,7 +280,9 @@ describe('daemon e2e', () => {
   });
 
   it('serves get_config locally and enforces strict mode isolation across live mode changes', async () => {
-    const { ext, brain, daemon } = await boot('auto');
+    const { ext, brain, daemon, url } = await boot('auto');
+    const modeChanges: string[] = [];
+    brain.onAgentModeChange((mode) => modeChanges.push(mode));
 
     // Approval mode (extension default): get_config is answered by the daemon itself.
     let extToolCalls = 0;
@@ -311,6 +313,7 @@ describe('daemon e2e', () => {
     );
     cleanups.push(async () => manualExt.close());
     await manualExt.welcome;
+    await expect.poll(() => modeChanges).toEqual(['manual']);
 
     const manualCfg = (await brain.executeTool('mcp', 'get_config', {})) as {
       mode: string;
@@ -363,6 +366,18 @@ describe('daemon e2e', () => {
       await fetch(`http://127.0.0.1:${daemon.port}/health`)
     ).json()) as { agentMode: string };
     expect(health.agentMode).toBe('manual');
+
+    // Switch back to approval mode: the same MCP client gets the live change.
+    manualExt.close();
+    await expect.poll(() => modeChanges).toEqual(['manual', 'approval']);
+    await expect(
+      brain.executeTool('mcp', 'suggest_command', { sessionId: 'sess_1', command: 'ls' })
+    ).rejects.toThrow(/Blocked by agent mode \(approval\)/);
+
+    const approvalExt = new FakeExtension(url, { agentMode: 'approval' });
+    cleanups.push(async () => approvalExt.close());
+    await approvalExt.welcome;
+    expect(modeChanges).toEqual(['manual', 'approval']);
   });
 
   it('saves oversized output to a file and reports the path', async () => {

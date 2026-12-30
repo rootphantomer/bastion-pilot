@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AGENT_MODE, toolsForMode, type AgentMode } from '@bastion-pilot/protocol';
 import {
@@ -31,10 +32,17 @@ describe('MCP HTTP Bearer gate', () => {
 describe('MCP mode-scoped server', () => {
   async function connectClient(mode: AgentMode) {
     const calls: Array<{ tool: string; params: unknown }> = [];
+    const listeners = new Set<(next: AgentMode) => void>();
     const hub = {
+      agentMode: mode,
+      onAgentModeChange(listener: (next: AgentMode) => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
       executeTool: async (_source: string, tool: string, params: unknown) => {
         calls.push({ tool, params });
         if (tool === 'list_sessions') return { sessions: [] };
+        if (tool === 'suggest_command') return { status: 'confirmed', text: 'ok' };
         throw new Error(`unexpected tool ${tool}`);
       },
     } as unknown as HubClient;
@@ -46,6 +54,10 @@ describe('MCP mode-scoped server', () => {
     return {
       client,
       calls,
+      emitMode: (next: AgentMode) => {
+        hub.agentMode = next;
+        for (const listener of listeners) listener(next);
+      },
       close: async () => {
         await client.close();
         await server.close();
@@ -53,7 +65,7 @@ describe('MCP mode-scoped server', () => {
     };
   }
 
-  it('registers approval tools and approval instructions in approval mode', async () => {
+  it('registers approval tools and mode-neutral instructions in approval mode', async () => {
     const { client, calls, close } = await connectClient('approval');
     try {
       const { tools } = await client.listTools();
@@ -63,8 +75,9 @@ describe('MCP mode-scoped server', () => {
       expect(names).not.toContain('suggest_command');
 
       const instructions = client.getInstructions() ?? '';
-      expect(instructions).toContain('Agent execution mode: approval');
-      expect(instructions).toContain('suggest_command belongs to manual mode');
+      expect(instructions).toContain('call get_config to read the live mode');
+      expect(instructions).toContain('notifications/tools/list_changed');
+      expect(instructions).toContain('suggest_command');
 
       const res = (await client.callTool({
         name: 'list_sessions',
@@ -90,20 +103,46 @@ describe('MCP mode-scoped server', () => {
       expect(names).not.toContain('download_file');
 
       const instructions = client.getInstructions() ?? '';
-      expect(instructions).toContain('Agent execution mode: manual');
-      expect(instructions).toContain('suggest_command');
+      expect(instructions).toContain('Manual mode (手工模式) workflow');
       expect(instructions).toContain('"confirmed"');
       expect(instructions).toContain('"cancelled"');
-      expect(instructions).toContain('Mode changes mid-session');
     } finally {
       await close();
     }
   });
 
-  it('keeps instructions tool lists aligned with registered tools in both modes', () => {
-    for (const mode of ['approval', 'manual'] as const) {
-      const text = buildMcpInstructions(mode);
-      for (const name of toolsForMode(mode)) expect(text).toContain(name);
+  it('describes both mode workflows in the static instructions', () => {
+    const text = buildMcpInstructions();
+    expect(text).toContain('Approval mode (审批模式) workflow');
+    expect(text).toContain('Manual mode (手工模式) workflow');
+    expect(text).toContain('get_config');
+  });
+
+  it('toggles the exposed tool list live on mode changes without reconnecting', async () => {
+    const { client, emitMode, close } = await connectClient('approval');
+    try {
+      let changed = 0;
+      client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+        changed++;
+      });
+
+      emitMode('manual');
+      await expect.poll(async () => changed).toBeGreaterThan(0);
+      await expect.poll(async () => (await client.listTools()).tools.map((t) => t.name).sort()).toEqual(
+        [...toolsForMode('manual')].sort()
+      );
+      const res = (await client.callTool({
+        name: 'suggest_command',
+        arguments: { sessionId: 's1', command: 'ls' },
+      })) as { content: Array<{ type: string; text?: string }> };
+      expect(res.content[0]?.text).toContain('confirmed');
+
+      emitMode('approval');
+      await expect.poll(async () => (await client.listTools()).tools.map((t) => t.name).sort()).toEqual(
+        [...toolsForMode('approval')].sort()
+      );
+    } finally {
+      await close();
     }
   });
 

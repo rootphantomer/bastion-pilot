@@ -383,7 +383,7 @@ export class TerminalSession {
 
   /**
    * Wait for the human to run a suggested command manually and click
-   * "已执行完，读取结果" on the floating card. Never writes to the PTY and never
+   * "已执行完，喂给 AI" on the side panel card. Never writes to the PTY and never
    * attaches a sentinel. Resolves on explicit confirm, cancel, or timeout.
    */
   async waitManualCommand(
@@ -398,7 +398,7 @@ export class TerminalSession {
     return run;
   }
 
-  /** User clicked "已执行完，读取结果". Returns false when no card is pending. */
+  /** User clicked "已执行完，喂给 AI". Returns false when no card is pending. */
   confirmManualCommand(): boolean {
     if (!this.manualPending) return false;
     this.manualPending.settle('confirmed');

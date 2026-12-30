@@ -12,6 +12,14 @@ import { pacingText, type PacingEvent } from '../pacing.js';
 
 const SETTINGS_KEY = 'settings';
 
+interface ManualSuggestion {
+  sessionId: string;
+  command: string;
+  note: string;
+  timeoutMs: number;
+  endsAt: number;
+}
+
 interface StateMessage {
   kind: 'state';
   connected: boolean;
@@ -34,6 +42,7 @@ interface StateMessage {
     sessionId?: string;
     redline?: { title: string; details: string[] };
   }>;
+  manualSuggestion?: ManualSuggestion | null;
 }
 
 interface ChatEventMessage {
@@ -62,6 +71,7 @@ const emptyModeDescText = document.getElementById('empty-mode-desc-text')!;
 const sessionSelect = document.getElementById('session-select') as HTMLSelectElement;
 const modeStatus = document.getElementById('mode-status')!;
 const approvalsEl = document.getElementById('approvals')!;
+const manualGuideEl = document.getElementById('manual-guide')!;
 const emptyHint = document.querySelector('.empty-hint');
 const activityEl = document.getElementById('activity')!;
 const activityText = document.getElementById('activity-text')!;
@@ -75,6 +85,8 @@ let currentAgentMode: 'approval' | 'manual' = 'approval';
 let initialModeLoaded = false;
 let lastState: StateMessage | null = null;
 let selectedSessionId = '';
+let manualTimer: ReturnType<typeof setInterval> | undefined;
+let manualGuideKey = '';
 
 function postToBackground(message: unknown) {
   try {
@@ -173,6 +185,104 @@ function renderPacing(event: PacingEvent) {
   if (event.status === 'waiting') pacingTimer = setInterval(paint, 250);
 }
 
+function activeManualSuggestion(state: StateMessage | null): ManualSuggestion | null {
+  const suggestion = state?.manualSuggestion;
+  return currentAgentMode === 'manual' && suggestion && suggestion.endsAt > Date.now()
+    ? suggestion
+    : null;
+}
+
+function hideManualGuide() {
+  clearInterval(manualTimer);
+  manualTimer = undefined;
+  manualGuideKey = '';
+  manualGuideEl.textContent = '';
+  manualGuideEl.classList.add('hidden');
+}
+
+function renderManualGuide(state: StateMessage | null) {
+  const suggestion = activeManualSuggestion(state);
+  if (!suggestion) {
+    hideManualGuide();
+    return;
+  }
+  const key = `${suggestion.sessionId}\0${suggestion.command}\0${suggestion.note}\0${suggestion.endsAt}`;
+  if (key === manualGuideKey) return;
+  hideManualGuide();
+  manualGuideKey = key;
+
+  manualGuideEl.innerHTML = `
+    <div class="title"></div>
+    <div class="note"></div>
+    <code class="command"></code>
+    <div class="actions">
+      <button class="primary confirm" type="button">已执行完，喂给 AI</button>
+      <button class="copy" type="button">复制命令</button>
+      <button class="cancel" type="button">结束引导</button>
+    </div>
+    <div class="status"></div>`;
+  (manualGuideEl.querySelector('.title') as HTMLElement).textContent = '请手工输入以下命令';
+  const noteEl = manualGuideEl.querySelector('.note') as HTMLElement;
+  if (suggestion.note.trim()) noteEl.textContent = suggestion.note;
+  else noteEl.remove();
+  const codeEl = manualGuideEl.querySelector('.command') as HTMLElement;
+  codeEl.textContent = suggestion.command;
+
+  const respond = (action: 'confirmed' | 'cancelled') => {
+    postToBackground({
+      kind: 'manual-response',
+      sessionId: suggestion.sessionId,
+      action,
+    });
+    hideManualGuide();
+  };
+  (manualGuideEl.querySelector('.confirm') as HTMLButtonElement).addEventListener('click', () =>
+    respond('confirmed')
+  );
+  (manualGuideEl.querySelector('.cancel') as HTMLButtonElement).addEventListener('click', () =>
+    respond('cancelled')
+  );
+  const copyBtn = manualGuideEl.querySelector('.copy') as HTMLButtonElement;
+  const selectFallback = () => {
+    const range = document.createRange();
+    range.selectNodeContents(codeEl);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    copyBtn.textContent = '已选中，按 Ctrl+C';
+  };
+  copyBtn.addEventListener('click', () => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(suggestion.command)
+        .then(() => {
+          copyBtn.textContent = '已复制';
+        })
+        .catch(selectFallback);
+    } else {
+      selectFallback();
+    }
+    setTimeout(() => {
+      if (!manualGuideEl.classList.contains('hidden')) copyBtn.textContent = '复制命令';
+    }, 1_500);
+  });
+
+  const statusEl = manualGuideEl.querySelector('.status') as HTMLElement;
+  const paint = () => {
+    const remainSec = Math.max(0, Math.ceil((suggestion.endsAt - Date.now()) / 1_000));
+    statusEl.textContent = `在终端手工敲入并回车，再点「已执行完，喂给 AI」· 剩余 ${remainSec}s`;
+  };
+  paint();
+  manualGuideEl.classList.remove('hidden');
+  manualTimer = setInterval(() => {
+    if (suggestion.endsAt <= Date.now()) {
+      hideManualGuide();
+      return;
+    }
+    paint();
+  }, 1_000);
+}
+
 function toolLabel(tool: string): string {
   const labels: Record<string, string> = {
     list_sessions: '查找终端会话',
@@ -256,6 +366,10 @@ function renderFooterStatus() {
     setActivity(`等待审批 · ${lastState.approvals.length} 项`, true);
     return;
   }
+  if (manual && activeManualSuggestion(lastState)) {
+    setActivity('请在终端手工执行命令，再点「已执行完，喂给 AI」');
+    return;
+  }
   setActivity(manual ? '已连接 · 等待 Agent 给出建议命令' : '已连接 · 等待审批');
 }
 
@@ -293,6 +407,7 @@ function renderState(state: StateMessage) {
   }
 
   renderApprovals(state.approvals);
+  renderManualGuide(state);
   renderFooterStatus();
 
   const hookHint = document.getElementById('hook-hint');
@@ -344,6 +459,7 @@ function renderAgentMode(value: unknown) {
     ? '只在终端页给出建议命令、由你手工敲入，这里显示 Agent 的共享上下文。'
     : '在命令执行前显示审批卡片，并在这里显示 Agent 的共享上下文。';
   renderApprovals(lastState?.approvals ?? []);
+  renderManualGuide(lastState);
   if (manual) hidePacing();
   renderFooterStatus();
 }

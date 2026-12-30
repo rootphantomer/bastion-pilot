@@ -58,7 +58,7 @@ Claude Code / Codex            侧边栏
 - ✅ **退出码只结算一次** —— 命令后追加携带退出码的哨兵；开启「命令完成标记不脏屏」后，哨兵擦掉自己的回显行，把退出码塞进终端会吞掉的 APC 转义串，交互场景由静默检测和超时兜底。
 - ⏱️ **节奏可以像人** —— 审批后、每条 `send_command` 输入前可加固定等待（含首条），侧边栏和终端页显示倒计时；命令按批准顺序逐条消费（FIFO）。开启「简短命令和延迟输入」后，单条 `send_command` 最多 2 个连接符（`&&`、`||`、`;`、`|`、`&`、换行）。
 - 🧩 **产品差异压进薄 profile** —— WebSocket 传输层通用，分帧方式（`raw` / `json` / `base64` / `guacamole`）与 DOM 线索写在声明式站点 profile 里；内置 `generic-xterm`、`jumpserver`、`anheng-mingyu`。
-- 🔒 **两种严格 Agent 模式** —— `approval`（Agent 经人工审批写入）或 `manual`（Agent 每次只在悬浮卡片上建议一条命令，由你手工敲入）。每次工具调用都写入本地审计 JSONL 与按会话转录。
+- 🔒 **两种严格 Agent 模式** —— `approval`（Agent 经人工审批写入）或 `manual`（Agent 每次只在右侧栏建议一条命令，由你手工敲入并把输出回传）。每次工具调用都写入本地审计 JSONL 与按会话转录。
 - 🛡️ **站点 opt-in，红线不破** —— 插件只在你明确授权的 origin 上运行，拒绝运维红线命令，堡垒机自身的会话录像照常工作。
 
 ---
@@ -70,15 +70,15 @@ Claude Code / Codex            侧边栏
 | 模式                             | Agent 能力                                                                              | 写入路径                                                                                   |
 | -------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | **审批模式（`approval`，默认）** | 11 个工具，含 `send_command`、`send_key`、`upload_file`、`download_file`                | bridge 审批策略（`auto` / `confirm` / `readonly` + 白名单，默认 `confirm` + 逐条人工批准） |
-| **手工模式（`manual`）**         | 8 个工具；四个写入工具既不出现在 MCP 列表里，daemon 也硬拦截；由 `suggest_command` 替代 | 终端页悬浮卡片显示一条建议命令 + 中文说明，你手工敲入后点「已执行完，读取结果」            |
+| **手工模式（`manual`）**         | 8 个工具；四个写入工具既不出现在 MCP 列表里，daemon 也硬拦截；由 `suggest_command` 替代 | 侧边栏卡片显示一条建议命令 + 中文说明，你手工敲入后点「已执行完，喂给 AI」把输出回传        |
 
-两种模式共用的工具：`list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_shared_context`、`append_shared_context`、`get_config`。`suggest_command` 从不向终端写入、不追加哨兵、免审批且不要求打开侧边栏；命中运维红线的建议直接拒绝，不弹卡片。遇到 sudo 或密码口令提示时，由你直接在终端输入，密码无回显、不进入返回结果。
+两种模式共用的工具：`list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_shared_context`、`append_shared_context`、`get_config`。`suggest_command` 从不向终端写入、不追加哨兵、免审批，但需保持侧边栏打开才能看到建议命令；命中运维红线的建议直接拒绝，不显示卡片。遇到 sudo 或密码口令提示时，由你直接在终端输入，密码无回显、不进入返回结果。
 
-> **Agent 如何得知模式。** 在选项页切换模式后，扩展立即重连 daemon，并在 `hello` 握手里上报 `agentMode`。MCP 客户端连接时（`mcp` stdio，或 `mcp-http` 每个新建 HTTP 会话），MCP Server 从 daemon 读取当前模式，据此生成该会话的**工具列表**和 **MCP 初始化提示词（instructions）**。**会话中途改模式需要重连 MCP 会话**（或新开连接）：旧会话保留连接时的工具和提示词，daemon 则按实时模式拦截越权调用；拿不准时可调 `get_config` 核对。
+> **Agent 如何得知模式。** 在选项页切换模式后，扩展立即重连 daemon，并在 `hello` 握手里上报 `agentMode`；daemon 向已连接的 MCP 客户端广播 `agent_mode_changed`，MCP Server 通过 `notifications/tools/list_changed` 动态增删工具列表。**会话中途可自由来回切换审批模式与手工模式，无需重连 MCP**（前提是客户端支持 `tools/list_changed`）；MCP 初始化提示词为双模式通用，agent 可通过 `get_config` 读取实时模式，daemon 始终按实时模式硬拦截越权调用。
 
 安全护栏：
 
-- **bridge 层严格模式隔离** —— 调用当前模式未开放的工具会被拒绝、写入审计 JSONL，并提示模型重连或换用本模式工具。
+- **bridge 层严格模式隔离** —— 调用当前模式未开放的工具会被拒绝、写入审计 JSONL，并提示模型核对 `get_config` 或切换模式。
 - **命令用途可读** —— 审批卡片和系统通知显示命令的功能说明（如「执行脚本与命令」「查看文件内容」）。可选开启「使用 Agent 提供的命令说明」，由 Agent 附带一行 `purpose`；缺失或非法时回退到确定性说明。
 - **每次调用都留痕** —— 一行 JSONL 对应一次工具调用（含被拦截的调用与手工建议），位于 `~/.bastion-pilot/audit/`。
 - **只读的永远只读** —— `list_sessions`、`read_output`、`wait_output`、`get_screen`、`get_config` 永不需要审批。

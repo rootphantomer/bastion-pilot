@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1-no-remote-ai] - 2026-12-30
+
+### 手工模式侧边栏引导与模式热切换
+
+- 手工模式的 `suggest_command` 改为在右侧边栏展示建议卡片（命令、中文说明、倒计时与剩余时间），移除终端页浮动卡片；点击「已执行完，喂给 AI」即把该时段终端输入输出回传给 AI Agent，按「建议 → 手工敲入 → 回传 → 下一条建议」循环排查问题；另提供「复制命令」「结束引导」。
+- 审批模式与手工模式可在会话中途自由来回切换，无需重连 MCP：daemon 广播 `agent_mode_changed`，MCP Server 动态启用/停用对应工具并发送 `notifications/tools/list_changed`；`get_config` 始终返回实时模式，daemon 按实时模式硬拦截越权调用（需要 MCP 客户端支持 `tools/list_changed`）。
+- 同步更新工具提示词与中英文文档。
+
 ## [0.1.0-no-remote-ai] - 2026-12-26
 
 ### 创始版本发布

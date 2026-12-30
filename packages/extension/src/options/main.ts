@@ -65,7 +65,7 @@ const AGENT_MODE_HINTS: Record<'approval' | 'manual', string> = {
   approval:
     '审批模式（默认）：agent 通过 MCP 调用 send_command 等写入工具，由你在侧边栏或系统通知审批。下方显示「终端行为」和「审批与审计」设置；此模式下不开放 suggest_command。',
   manual:
-    '手工模式：agent 不调用写入工具，只用 suggest_command 在堡垒机终端页给出建议命令，由你手工敲入执行后点「已执行完，读取结果」。审批专属功能开关已隐藏（原值保留，切回审批模式恢复）。',
+    '手工模式：agent 不调用写入工具，只用 suggest_command 在右侧栏给出建议命令，由你手工敲入执行后点「已执行完，喂给 AI」回传输出。请保持右侧栏打开；审批专属功能开关已隐藏（原值保留，切回审批模式恢复）。',
 };
 document.querySelector('.ver')!.textContent = `v${chrome.runtime.getManifest().version}`;
 
@@ -224,7 +224,7 @@ function saveAgentMode() {
     .set({ [SETTINGS_KEY]: settings })
     .then(() => {
       agentModeResult.textContent =
-        '已保存，当前模式立即生效；已连上的 MCP 会话可调 get_config 核对，重连 MCP 可刷新工具列表。';
+        '已保存，当前模式立即生效；已连上的 MCP 会话工具列表会自动更新，无需重连，可调 get_config 核对。';
       agentModeResult.className = 'result ok';
     })
     .catch((err) => {

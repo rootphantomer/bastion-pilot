@@ -46,6 +46,14 @@ interface PendingTool {
   port: chrome.runtime.Port;
 }
 
+interface ManualSuggestion {
+  sessionId: string;
+  command: string;
+  note: string;
+  timeoutMs: number;
+  endsAt: number;
+}
+
 const DEFAULTS: Settings = {
   daemonUrl: 'ws://127.0.0.1:8765',
   token: '',
@@ -258,6 +266,14 @@ class SessionRegistry {
 const pendingTools = new Map<string, PendingTool>();
 const pendingApprovals = new Map<string, PendingApproval>();
 const panelPorts = new Set<chrome.runtime.Port>();
+let manualSuggestion: ManualSuggestion | null = null;
+
+function activeManualSuggestion(): ManualSuggestion | null {
+  if (manualSuggestion && manualSuggestion.endsAt > Date.now()) return manualSuggestion;
+  manualSuggestion = null;
+  return null;
+}
+
 let agentConnected = false;
 let agentNames: string[] = [];
 let agents: Array<{
@@ -278,6 +294,7 @@ function broadcastState() {
     agents,
     sessions: registry.list(),
     approvals: [...pendingApprovals.values()],
+    manualSuggestion: activeManualSuggestion(),
   };
   for (const port of panelPorts) {
     try {
@@ -434,11 +451,29 @@ chrome.runtime.onConnect.addListener((port) => {
         data?: unknown;
         error?: string;
         state?: unknown;
+        sessionId?: string;
+        command?: string;
+        note?: string;
+        timeoutMs?: number;
       }) => {
         if (msg.kind === 'register' && msg.session) {
           registry.upsert(port, msg.session);
         } else if (msg.kind === 'sessions' && msg.sessions) {
           for (const info of msg.sessions) registry.upsert(port, info);
+        } else if (msg.kind === 'manual-suggestion' && msg.sessionId && msg.command) {
+          manualSuggestion = {
+            sessionId: msg.sessionId,
+            command: msg.command,
+            note: msg.note ?? '',
+            timeoutMs: msg.timeoutMs ?? 180_000,
+            endsAt: Date.now() + Math.max(50, msg.timeoutMs ?? 180_000),
+          };
+          broadcastState();
+        } else if (msg.kind === 'manual-suggestion-clear') {
+          if (!msg.sessionId || manualSuggestion?.sessionId === msg.sessionId) {
+            manualSuggestion = null;
+            broadcastState();
+          }
         } else if (msg.kind === 'pacing' && msg.state) {
           // Human-typing countdown comes from the tab doing the typing; the
           // panel only mirrors it.
@@ -464,6 +499,9 @@ chrome.runtime.onConnect.addListener((port) => {
         }
       }
       const removed = registry.removeByPort(port);
+      if (manualSuggestion && !registry.list().some((s) => s.sessionId === manualSuggestion?.sessionId)) {
+        manualSuggestion = null;
+      }
       if (removed) {
         registry.pushSessionsToDaemon();
         broadcastState();
@@ -478,8 +516,23 @@ chrome.runtime.onConnect.addListener((port) => {
       requestId?: string;
       approved?: boolean;
       sessionId?: string;
+      action?: string;
     }) => {
       switch (msg.kind) {
+        case 'manual-response': {
+          if (msg.action !== 'confirmed' && msg.action !== 'cancelled') break;
+          const target = registry.byId(msg.sessionId);
+          manualSuggestion = null;
+          broadcastState();
+          if (target) {
+            try {
+              target.port.postMessage({ kind: 'manual-response', action: msg.action });
+            } catch {
+              /* port dying; the tab's disconnect handler settles the call */
+            }
+          }
+          break;
+        }
         // The panel keeps no history: it never replays shared context, so
         // closing it clears the visible transcript.
         case 'approval-response':
@@ -514,6 +567,7 @@ chrome.runtime.onConnect.addListener((port) => {
               agents,
               sessions: registry.list(),
               approvals: [...pendingApprovals.values()],
+              manualSuggestion: activeManualSuggestion(),
             });
           } catch {
             /* ignore */

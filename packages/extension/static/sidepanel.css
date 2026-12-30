@@ -226,6 +226,68 @@ code {
   background: rgba(255, 253, 248, 0.92);
   box-shadow: 0 -8px 24px rgba(39, 71, 70, 0.06);
 }
+.manual-guide {
+  margin-bottom: 6px;
+  padding: 10px;
+  border: 1px solid #88cfbe;
+  border-radius: 11px;
+  background: #eefaf6;
+  box-shadow: inset 3px 0 0 var(--teal);
+  font-size: 12px;
+}
+.manual-guide .title {
+  font-weight: 750;
+  color: var(--teal);
+  margin-bottom: 4px;
+}
+.manual-guide .note {
+  margin-bottom: 6px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.manual-guide .command {
+  display: block;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #19323a;
+  color: #f3fbf9;
+  font: 600 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+  margin-bottom: 7px;
+}
+.manual-guide .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.manual-guide button {
+  flex: 1 1 auto;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper-strong);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+}
+.manual-guide button.primary {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: #fff;
+  font-weight: 700;
+}
+.manual-guide button.primary:hover {
+  filter: brightness(1.06);
+}
+.manual-guide .status {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
 .approvals {
   display: flex;
   flex-direction: column;

@@ -92,8 +92,9 @@ tools are absent. The agent calls `suggest_command` **one command per call**:
      expect, impact/rollback context; max 500 chars, never secrets).
    - `timeoutMs` — how long the card stays open waiting for confirmation (default 180,000 ms,
      min 5,000 ms, max 600,000 ms).
-2. The extension renders a floating card on the terminal page (`#bastion-pilot-manual-guide`) with
-   the command, `note`, and three buttons: **已执行完，读取结果**, **复制命令**, **结束引导**.
+2. The extension renders a card in the side panel (`#manual-guide`) with
+   the command, `note`, and three buttons: **已执行完，喂给 AI**, **复制命令**, **结束引导**.
+   Keep the side panel open during manual guidance.
    The extension never calls `ws.send`, never writes to the xterm DOM, never appends a sentinel,
    and never triggers human-typing pacing. The card's buttons prevent `mousedown` default so
    clicking them does not steal keyboard focus from the terminal.
@@ -124,7 +125,7 @@ Approval and redline policy:
 - `suggest_command` is available **only in `manual` mode** (in `approval` mode it is neither listed
   nor accepted). It never writes to the server terminal, so it is **approval-free** regardless of
   `approval.mode` (`auto` / `confirm` / `readonly`, including `requireUserApproval: true`) and
-  **does not require the side panel to be open** — the card lives directly on the terminal page.
+  **requires the side panel to be open** — the suggested command and feedback button live there.
 - Redline commands are **rejected outright and never shown on a card**. Command redline rules are
   evaluated against `command` (as `send_command` rules); the call fails with a `redline` error and
   is recorded in the audit log with `redlineIds`.

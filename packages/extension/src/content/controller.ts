@@ -2,7 +2,6 @@ import { ToolName, type SessionInfo } from '@bastion-pilot/protocol';
 import { normalizeOrigin, profileById, type SiteProfile } from '../profiles.js';
 import { isPtyLikeBytes, isRfbHandshake, isVncWebsockifyUrl } from './pty.js';
 import { TerminalSession } from './session.js';
-import { ManualGuideOverlay } from './manualGuideOverlay.js';
 import { pacingText, type PacingEvent } from '../pacing.js';
 
 /**
@@ -105,7 +104,6 @@ class TabController {
   private pacingTimer: ReturnType<typeof setInterval> | null = null;
   private pacingHideTimer: ReturnType<typeof setTimeout> | null = null;
   private pacingVisible = false;
-  private manualOverlay: ManualGuideOverlay | null = null;
 
   async start() {
     if (window.__bastionPilotController) return;
@@ -312,11 +310,6 @@ class TabController {
     return el;
   }
 
-  private closeManualOverlay() {
-    this.manualOverlay?.close();
-    this.manualOverlay = null;
-  }
-
   private hidePacing() {
     this.clearPacingTimers();
     this.removePacingEl();
@@ -370,7 +363,6 @@ class TabController {
       this.port.onDisconnect.addListener(() => {
         this.port = null;
         this.session?.cancelManualCommand();
-        this.closeManualOverlay();
         setTimeout(() => this.connectPort(), this.portRetryMs);
         this.portRetryMs = Math.min(this.portRetryMs * 2, 10_000);
       });
@@ -380,12 +372,19 @@ class TabController {
           requestId?: string;
           tool?: string;
           params?: Record<string, unknown>;
+          action?: string;
         }) => {
           if (msg?.kind === 'tool' && msg.requestId && msg.tool) {
             void this.handleTool(msg.requestId, msg.tool, msg.params ?? {});
           }
           if (msg?.kind === 'skip-pacing') {
             this.session?.skipPacing();
+          }
+          if (msg?.kind === 'manual-response' && msg.action === 'confirmed') {
+            this.session?.confirmManualCommand();
+          }
+          if (msg?.kind === 'manual-response' && msg.action === 'cancelled') {
+            this.session?.cancelManualCommand();
           }
         }
       );
@@ -493,21 +492,19 @@ class TabController {
             { timeoutMs },
             {
               onStart: () => {
-                this.closeManualOverlay();
-                this.manualOverlay = new ManualGuideOverlay({
+                this.port?.postMessage({
+                  kind: 'manual-suggestion',
+                  sessionId: session.info.sessionId,
                   command,
                   note,
                   timeoutMs,
-                  onConfirm: () => {
-                    session.confirmManualCommand();
-                  },
-                  onCancel: () => {
-                    session.cancelManualCommand();
-                  },
                 });
               },
               onSettle: () => {
-                this.closeManualOverlay();
+                this.port?.postMessage({
+                  kind: 'manual-suggestion-clear',
+                  sessionId: session.info.sessionId,
+                });
               },
             }
           );

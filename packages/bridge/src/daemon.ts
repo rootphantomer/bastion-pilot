@@ -122,6 +122,10 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
 
   /** Live agent mode reported by the extension's `hello` (default: approval). */
   const currentAgentMode = (): AgentMode => {
+    const active = state.extension;
+    if (active && active.ws.readyState === WebSocket.OPEN) {
+      return active.agentMode ?? DEFAULT_AGENT_MODE;
+    }
     const exts = extensionConns()
       .filter((c) => c.ws.readyState === WebSocket.OPEN)
       .sort((a, b) => b.connectedAt - a.connectedAt);
@@ -165,6 +169,13 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
   const broadcastAgentStatus = () => {
     const status = agentStatus();
     for (const ext of extensionConns()) sendTo(ext, 'agent_status', status);
+  };
+
+  /** Notify MCP clients so their live tool list follows mode switches. */
+  const broadcastAgentMode = (mode: AgentMode) => {
+    for (const conn of state.conns.values()) {
+      if (conn.role === 'brain') sendTo(conn, 'agent_mode_changed', { mode });
+    }
   };
 
   sharedContext.subscribe((event) => {
@@ -420,11 +431,12 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
         agentMode === 'manual'
           ? `${tool} is disabled in manual mode (手工模式); it belongs to approval mode. ` +
             'Use suggest_command to give the user one command at a time to type by hand, ' +
-            'and call get_config to re-check the active mode. If the user just changed the ' +
-            'mode in Settings, reconnect this MCP session so its tools and instructions match.'
+            'and call get_config to re-check the active mode. MCP tools update automatically when ' +
+            'the user switches Agent 工作模式 in Settings; no MCP reconnect is needed.'
           : `${tool} is only available in manual mode (手工模式) and is disabled in approval mode (审批模式). ` +
             'In approval mode run commands with send_command / send_key (subject to approval policy), ' +
-            'or ask the user to switch to 手工模式 in the extension options page and reconnect the MCP session.';
+            'or ask the user to switch to 手工模式 in the extension options page; MCP tools update ' +
+            'automatically without reconnecting the MCP session.';
       const rawRecord = (rawParams ?? {}) as Record<string, unknown>;
       await auditAppend({
         ok: false,
@@ -698,6 +710,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
           ws.close();
           return;
         }
+        const modeBefore = currentAgentMode();
         conn = {
           id: crypto.randomUUID(),
           role: msg.payload.role,
@@ -717,12 +730,15 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
         state.conns.set(conn.id, conn);
         if (conn.role === 'extension') state.extension = conn;
         log.info(`${conn.role} connected: ${conn.name} v${conn.version}`);
+        const modeAfter = currentAgentMode();
         sendTo(conn, 'welcome', {
           daemonVersion: VERSION,
           sessions: [...state.sessions.values()],
+          agentMode: modeAfter,
         });
         if (conn.role === 'extension') {
           sendTo(conn, 'agent_status', agentStatus());
+          if (modeAfter !== modeBefore) broadcastAgentMode(modeAfter);
         } else {
           broadcastAgentStatus();
         }
@@ -732,6 +748,11 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
     });
     ws.on('close', () => {
       if (!conn) return;
+      // The closing socket is already CLOSED, so currentAgentMode() would skip it.
+      const modeBefore =
+        conn.role === 'extension' && state.extension === conn
+          ? conn.agentMode ?? DEFAULT_AGENT_MODE
+          : currentAgentMode();
       state.conns.delete(conn.id);
       if (state.extension === conn) state.extension = null;
       // Fail any in-flight tool calls that were routed to this connection
@@ -744,6 +765,10 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<DaemonHandl
       }
       log.info(`${conn.role} disconnected: ${conn.name}`);
       if (conn.role === 'brain') broadcastAgentStatus();
+      if (conn.role === 'extension') {
+        const modeAfter = currentAgentMode();
+        if (modeAfter !== modeBefore) broadcastAgentMode(modeAfter);
+      }
     });
     ws.on('error', () => {
       /* close event handles cleanup */

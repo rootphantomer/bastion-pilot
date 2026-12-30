@@ -59,7 +59,7 @@ Claude Code / Codex            Side panel
 - ✅ **Exact exit codes** — a sentinel carrying the exit code is appended after each command. The "命令完成标记不脏屏" setting hides the echoed marker using an APC string; quiet detection and timeouts cover interactive cases.
 - ⏱️ **Human-like pacing** — optional fixed wait after approval and before each `send_command` (including the first), with a live countdown in the side panel and on the terminal page. Commands run one at a time in FIFO approval order; with pacing enabled, an AI-issued `send_command` may contain at most 2 shell connectors (`&&`, `||`, `;`, `|`, `&`, newline).
 - 🧩 **Thin site profiles** — WebSocket transport is universal; framing (`raw` / `json` / `base64` / `guacamole`) and DOM hints live in declarative profiles. `generic-xterm`, `jumpserver`, and `anheng-mingyu` ship built in.
-- 🔒 **Two strict agent modes** — `approval` (agent types through human approval) or `manual` (agent only suggests one command at a time on a floating card; you type it by hand). Every tool call is logged to local audit JSONL and per-session transcripts.
+- 🔒 **Two strict agent modes** — `approval` (agent types through human approval) or `manual` (agent suggests one command at a time in the side panel; you type it by hand and feed its output back). Every tool call is logged to local audit JSONL and per-session transcripts.
 - 🛡️ **Opt-in sites, redlines intact** — the extension only runs on origins you explicitly grant, rejects ops-redline commands, and leaves the bastion's own session recording untouched.
 
 ---
@@ -71,15 +71,15 @@ The mode is selected on the extension's **Settings (Options)** page and is never
 | Mode                               | Agent capabilities                                                                                           | Write path                                                                                                                         |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **审批模式 (`approval`, default)** | 11 tools, including `send_command`, `send_key`, `upload_file`, `download_file`                               | Bridge approval policy (`auto` / `confirm` / `readonly` + allowlist; default `confirm`)                                            |
-| **手工模式 (`manual`)**            | 8 tools; mutating tools removed from the MCP list and blocked on the daemon; `suggest_command` replaces them | Floating card on the terminal page shows one command + Chinese explanation; you type and run it, then click **已执行完，读取结果** |
+| **手工模式 (`manual`)**            | 8 tools; mutating tools removed from the MCP list and blocked on the daemon; `suggest_command` replaces them | Side panel card shows one command + Chinese explanation; you type and run it, then click **已执行完，喂给 AI** |
 
-Both modes share `list_sessions`, `read_output`, `wait_output`, `get_screen`, `get_shared_context`, `append_shared_context`, and `get_config`. `suggest_command` never writes to the terminal, never appends a sentinel, needs no approval or open side panel, and rejects redline suggestions without showing a card.
+Both modes share `list_sessions`, `read_output`, `wait_output`, `get_screen`, `get_shared_context`, `append_shared_context`, and `get_config`. `suggest_command` never writes to the terminal, never appends a sentinel, needs no approval (keep the side panel open to see suggestions), and rejects redline suggestions without showing a card.
 
-> **How agents learn the mode.** Changing the mode in Options reconnects the extension to the daemon immediately, and the extension reports `agentMode` in its `hello` handshake. On MCP connect (`mcp` stdio or `mcp-http` per HTTP session), the MCP server reads the live mode from the daemon and builds both the tool list and `MCP initialize` instructions for it. Switching modes **mid-session** requires reconnecting the MCP session; `get_config` is callable in both modes to re-check the live setting.
+> **How agents learn the mode.** Changing the mode in Options reconnects the extension to the daemon immediately, and the extension reports `agentMode` in its `hello` handshake. The daemon broadcasts `agent_mode_changed` to connected MCP clients, which toggle the exposed tool list via `notifications/tools/list_changed` — switching back and forth between approval and manual mode **mid-session does not require reconnecting MCP** (your MCP client must support `tools/list_changed`). `MCP initialize` instructions are mode-neutral and tell the agent to call `get_config` for the live mode.
 
 Safety rails:
 
-- **Strict mode isolation on the bridge** — calls to tools not listed for the live mode are rejected, logged in the audit JSONL, and answered with a reconnect hint.
+- **Strict mode isolation on the bridge** — calls to tools not listed for the live mode are rejected, logged in the audit JSONL, and answered with a hint to check `get_config` or switch mode.
 - **Deterministic approval purpose** — approval cards and OS notifications show what a command does (e.g. "Run script/command", "Read file"). Optionally, the "Use LLM-provided command description" setting lets the agent supply a one-line `purpose`; missing or invalid values fall back to the deterministic one.
 - **Every call is logged locally** — one JSONL line per tool call (including blocked calls and manual suggestions) under `~/.bastion-pilot/audit/`.
 - **Read-only stays read-only** — `list_sessions`, `read_output`, `wait_output`, `get_screen`, and `get_config` never require approval.

@@ -155,6 +155,7 @@ export const DaemonMessage = z.discriminatedUnion('type', [
     payload: z.object({
       daemonVersion: z.string(),
       sessions: z.array(SessionInfoLikeSchema),
+      agentMode: AgentModeSchema.optional(),
     }),
   }),
   z.object({
@@ -253,6 +254,15 @@ export const DaemonMessage = z.discriminatedUnion('type', [
       purpose: z.string().optional(),
       redline: RedlineWarningSchema.optional(),
       expiresAt: z.number(),
+    }),
+  }),
+  z.object({
+    v: z.literal(1),
+    id: z.string(),
+    ts: z.number(),
+    type: z.literal('agent_mode_changed'),
+    payload: z.object({
+      mode: AgentModeSchema,
     }),
   }),
   z.object({
