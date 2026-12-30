@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2-no-remote-ai] - 2026-12-30
+
+### 手工模式等待超时可配置
+
+- 手工模式新增「建议命令等待超时」设置（5–600 秒，默认 5 分钟）；AI 侧 `suggest_command` 的等待超时与侧边栏倒计时共用同一时间，默认由 3 分钟改为 5 分钟。
+- AI 省略 `timeoutMs` 时使用设置页的值，显式传值仅作单次覆盖；同步更新工具提示词与中英文文档。
+
 ## [0.1.1-no-remote-ai] - 2026-12-30
 
 ### 手工模式侧边栏引导与模式热切换

@@ -1,4 +1,8 @@
-import { ToolName, type SessionInfo } from '@bastion-pilot/protocol';
+import {
+  DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
+  ToolName,
+  type SessionInfo,
+} from '@bastion-pilot/protocol';
 import { normalizeOrigin, profileById, type SiteProfile } from '../profiles.js';
 import { isPtyLikeBytes, isRfbHandshake, isVncWebsockifyUrl } from './pty.js';
 import { TerminalSession } from './session.js';
@@ -39,6 +43,7 @@ interface Settings {
   hiddenSentinel?: boolean;
   humanTyping?: boolean;
   humanTypingDelayMs?: number;
+  manualSuggestTimeoutMs?: number;
 }
 
 declare global {
@@ -69,6 +74,8 @@ async function loadSettings(): Promise<Settings> {
       hiddenSentinel: settings?.hiddenSentinel === true,
       humanTyping: settings?.humanTyping === true,
       humanTypingDelayMs: settings?.humanTypingDelayMs ?? 30_000,
+      manualSuggestTimeoutMs:
+        settings?.manualSuggestTimeoutMs ?? DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
     };
   } catch {
     return {
@@ -79,6 +86,7 @@ async function loadSettings(): Promise<Settings> {
       hiddenSentinel: false,
       humanTyping: false,
       humanTypingDelayMs: 30_000,
+      manualSuggestTimeoutMs: DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
     };
   }
 }
@@ -487,7 +495,10 @@ class TabController {
         case ToolName.SuggestCommand: {
           const command = String(params.command ?? '');
           const note = typeof params.note === 'string' ? params.note : '';
-          const timeoutMs = typeof params.timeoutMs === 'number' ? params.timeoutMs : 180_000;
+          const timeoutMs =
+            typeof params.timeoutMs === 'number'
+              ? params.timeoutMs
+              : (this.settings?.manualSuggestTimeoutMs ?? DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS);
           const result = await session.waitManualCommand(
             { timeoutMs },
             {

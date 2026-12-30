@@ -258,6 +258,7 @@ MCP 客户端还可用 `get_shared_context` 读取、`append_shared_context` 写
 | **Agent 模式**          | `approval`（审批模式）或 `manual`（手工模式），默认 `approval`                     |
 | Bastion sites           | 已授权 origin + 每站点 profile（`generic-xterm` / `jumpserver` / `anheng-mingyu`） |
 | 终端行为                | `io.bracketedPaste`、`io.cleanOutput`、隐藏退出码哨兵、人工节奏延迟输入            |
+| 手工模式等待超时        | 建议命令卡片等待超时（秒，5–600，默认 300 秒 / 5 分钟），AI 调用与侧边栏倒计时共用 |
 
 ---
 

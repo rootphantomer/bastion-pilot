@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
   makeEnvelope,
   parseDaemonMessage,
   ToolName,
@@ -465,8 +466,8 @@ chrome.runtime.onConnect.addListener((port) => {
             sessionId: msg.sessionId,
             command: msg.command,
             note: msg.note ?? '',
-            timeoutMs: msg.timeoutMs ?? 180_000,
-            endsAt: Date.now() + Math.max(50, msg.timeoutMs ?? 180_000),
+            timeoutMs: msg.timeoutMs ?? DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
+            endsAt: Date.now() + Math.max(50, msg.timeoutMs ?? DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS),
           };
           broadcastState();
         } else if (msg.kind === 'manual-suggestion-clear') {

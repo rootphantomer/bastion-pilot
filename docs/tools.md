@@ -90,8 +90,10 @@ tools are absent. The agent calls `suggest_command` **one command per call**:
    - `command` — one single-line shell command (no `\r\n`, no Markdown fences, max 4,000 chars).
    - `note` — optional short Chinese explanation shown on the card (why this command, what to
      expect, impact/rollback context; max 500 chars, never secrets).
-   - `timeoutMs` — how long the card stays open waiting for confirmation (default 180,000 ms,
-     min 5,000 ms, max 600,000 ms).
+   - `timeoutMs` — optional per-call override for how long the card stays open waiting for
+     confirmation (min 5,000 ms, max 600,000 ms). Omit it to use the Options setting
+     **建议命令等待超时** in manual mode (default 300,000 ms / 5 min); the AI wait and the
+     side-panel countdown always share this single timeout.
 2. The extension renders a card in the side panel (`#manual-guide`) with
    the command, `note`, and three buttons: **已执行完，喂给 AI**, **复制命令**, **结束引导**.
    Keep the side panel open during manual guidance.

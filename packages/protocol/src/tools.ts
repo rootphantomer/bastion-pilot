@@ -93,6 +93,10 @@ export const SendCommandParams = z.object({
   purpose: approvalPurpose,
 });
 
+export const MIN_SUGGEST_COMMAND_TIMEOUT_MS = 5_000;
+export const MAX_SUGGEST_COMMAND_TIMEOUT_MS = 600_000;
+export const DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS = 300_000;
+
 export const SuggestCommandParams = z.object({
   sessionId,
   command: z
@@ -120,11 +124,14 @@ export const SuggestCommandParams = z.object({
   timeoutMs: z
     .number()
     .int()
-    .min(5_000)
-    .max(600_000)
+    .min(MIN_SUGGEST_COMMAND_TIMEOUT_MS)
+    .max(MAX_SUGGEST_COMMAND_TIMEOUT_MS)
     .optional()
     .describe(
-      'How long to keep the card waiting for the user to confirm completion (default 180000, max 600000).'
+      'Optional per-call override for how long the manual card waits for the user to confirm ' +
+        `completion (${MIN_SUGGEST_COMMAND_TIMEOUT_MS}–${MAX_SUGGEST_COMMAND_TIMEOUT_MS} ms). ` +
+        'Omit to use the Options setting "手工模式等待超时" (default 300000 ms); the AI call and ' +
+        'the side-panel countdown always share the same timeout.'
     ),
 });
 

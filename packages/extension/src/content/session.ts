@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
   TextRingBuffer,
   TerminalTextRenderer,
   extractExitCode,
@@ -416,7 +417,7 @@ export class TerminalSession {
     opts: { timeoutMs?: number },
     hooks: ManualCommandHooks
   ): Promise<ManualCommandResult> {
-    const timeoutMs = Math.max(50, Math.floor(opts.timeoutMs ?? 180_000));
+    const timeoutMs = Math.max(50, Math.floor(opts.timeoutMs ?? DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS));
     const cursorBefore = this.ring.endCursor;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const status = await new Promise<ManualCommandResult['status']>((resolve) => {

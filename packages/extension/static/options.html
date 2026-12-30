@@ -66,6 +66,20 @@
         <p id="agent-mode-result" class="result"></p>
       </section>
 
+      <section id="manual-settings-section" class="hidden">
+        <h2><span>04</span> 手工模式</h2>
+        <p class="hint">
+          手工模式下 AI 通过 <code>suggest_command</code> 在侧边栏给出建议命令，等待你手工敲入并点「已执行完，喂给 AI」。
+          此处设置卡片等待超时，AI 侧调用超时与侧边栏倒计时共用这一时间；默认 5 分钟。
+        </p>
+        <label>
+          建议命令等待超时（秒，5–600）
+          <input id="manual-suggest-timeout" type="number" min="5" max="600" step="1" value="300" />
+        </label>
+        <p id="manual-suggest-timeout-result" class="result"></p>
+      </section>
+
+      <section id="terminal-behavior-section">
       <section id="terminal-behavior-section">
         <h2><span>04</span> 终端行为</h2>
         <label class="toggle-row">

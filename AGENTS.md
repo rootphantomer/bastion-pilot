@@ -8,6 +8,7 @@
 1. **扩展与 daemon 都不提供内置 AI 服务商/聊天**：没有 API Key 配置、没有侧边栏聊天输入、没有 daemon 内置 agent loop / `agentLoop` / `chatManager` / `providers` / `chat_*` 协议。对话只发生在 Codex / Claude Code 等外部 MCP 客户端；侧边栏只做模式提示、只读共享上下文、审批模式下的审批确认，以及手工模式下的建议命令展示与结果回传（无聊天输入、无审批历史）。不要新增 provider / chat / 内置循环入口。执行模式只有设置页的两种：`approval`（审批模式，默认）和 `manual`（手工模式）。
 2. **产品名只用 ASCII**：`mingyu`、`anheng-mingyu`。文档、注释、CHANGELOG、release 正文都不要出现中文厂商名。
 3. **改扩展后必须重建并重载**：`pnpm --filter @bastion-pilot/extension build` → `chrome://extensions` 点「重新加载」→ 堡垒机终端页 **F5**。content script 只在 `document_start` 注入；不刷新页面就还是旧代码/旧上下文。
+4. **每次重新编译生成新插件后都要重启本地 daemon**：用 `lsof -nP -iTCP:8765 -sTCP:LISTEN` 找到旧 daemon 并结束，再从当前构建启动 `node packages/bridge/dist/cli.js daemon`（涉及 bridge/protocol 改动时先 `pnpm build`）。daemon 常驻旧构建会导致模式、协议或工具列表与新扩展不一致。
 
 ## 1. 环境与命令
 

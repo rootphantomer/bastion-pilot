@@ -1,3 +1,8 @@
+import {
+  DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
+  MAX_SUGGEST_COMMAND_TIMEOUT_MS,
+  MIN_SUGGEST_COMMAND_TIMEOUT_MS,
+} from '@bastion-pilot/protocol';
 import { pairUrlFromDaemonUrl } from '../pairing.js';
 
 /**
@@ -9,6 +14,9 @@ const SETTINGS_KEY = 'settings';
 const DEFAULT_HUMAN_TYPING_DELAY_MS = 30_000;
 const MIN_HUMAN_TYPING_DELAY_S = 1;
 const MAX_HUMAN_TYPING_DELAY_S = 300;
+const MIN_MANUAL_SUGGEST_TIMEOUT_S = MIN_SUGGEST_COMMAND_TIMEOUT_MS / 1_000;
+const MAX_MANUAL_SUGGEST_TIMEOUT_S = MAX_SUGGEST_COMMAND_TIMEOUT_MS / 1_000;
+const DEFAULT_MANUAL_SUGGEST_TIMEOUT_S = DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS / 1_000;
 
 interface SiteEntry {
   origin: string;
@@ -25,6 +33,7 @@ interface Settings {
   humanTypingDelayMs?: number;
   llmPurpose?: boolean;
   agentMode?: 'approval' | 'manual';
+  manualSuggestTimeoutMs?: number;
 }
 
 const DEFAULTS: Settings = {
@@ -36,6 +45,7 @@ const DEFAULTS: Settings = {
   humanTypingDelayMs: DEFAULT_HUMAN_TYPING_DELAY_MS,
   llmPurpose: false,
   agentMode: 'approval',
+  manualSuggestTimeoutMs: DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS,
 };
 
 const urlInput = document.getElementById('daemon-url') as HTMLInputElement;
@@ -58,6 +68,9 @@ const llmPurposeResult = document.getElementById('llm-purpose-result') as HTMLEl
 const agentModeSelect = document.getElementById('agent-mode') as HTMLSelectElement;
 const agentModeHint = document.getElementById('agent-mode-hint') as HTMLElement;
 const agentModeResult = document.getElementById('agent-mode-result') as HTMLElement;
+const manualSettingsSection = document.getElementById('manual-settings-section') as HTMLElement;
+const manualSuggestTimeoutInput = document.getElementById('manual-suggest-timeout') as HTMLInputElement;
+const manualSuggestTimeoutResult = document.getElementById('manual-suggest-timeout-result') as HTMLElement;
 const terminalBehaviorSection = document.getElementById('terminal-behavior-section') as HTMLElement;
 const approvalSettingsSection = document.getElementById('approval-settings-section') as HTMLElement;
 
@@ -65,7 +78,7 @@ const AGENT_MODE_HINTS: Record<'approval' | 'manual', string> = {
   approval:
     '审批模式（默认）：agent 通过 MCP 调用 send_command 等写入工具，由你在侧边栏或系统通知审批。下方显示「终端行为」和「审批与审计」设置；此模式下不开放 suggest_command。',
   manual:
-    '手工模式：agent 不调用写入工具，只用 suggest_command 在右侧栏给出建议命令，由你手工敲入执行后点「已执行完，喂给 AI」回传输出。请保持右侧栏打开；审批专属功能开关已隐藏（原值保留，切回审批模式恢复）。',
+    '手工模式：agent 不调用写入工具，只用 suggest_command 在右侧栏给出建议命令，由你手工敲入执行后点「已执行完，喂给 AI」回传输出。请保持右侧栏打开；审批专属功能开关已隐藏（原值保留，切回审批模式恢复），下方可以设置建议命令等待超时（默认 5 分钟）。',
 };
 document.querySelector('.ver')!.textContent = `v${chrome.runtime.getManifest().version}`;
 
@@ -87,6 +100,11 @@ async function load() {
     Math.round((settings.humanTypingDelayMs ?? DEFAULT_HUMAN_TYPING_DELAY_MS) / 1_000)
   );
   llmPurposeInput.checked = settings.llmPurpose === true;
+  manualSuggestTimeoutInput.value = String(
+    Math.round(
+      (settings.manualSuggestTimeoutMs ?? DEFAULT_SUGGEST_COMMAND_TIMEOUT_MS) / 1_000
+    )
+  );
   applyAgentModeVisibility();
   renderSites();
 }
@@ -96,6 +114,7 @@ function applyAgentModeVisibility() {
   settings.agentMode = mode;
   agentModeSelect.value = mode;
   const hidden = mode === 'manual';
+  manualSettingsSection.classList.toggle('hidden', !hidden);
   terminalBehaviorSection.classList.toggle('hidden', hidden);
   approvalSettingsSection.classList.toggle('hidden', hidden);
   agentModeHint.textContent = AGENT_MODE_HINTS[mode];
@@ -214,6 +233,32 @@ llmPurposeInput.addEventListener('change', () => {
       llmPurposeResult.className = 'result err';
     });
 });
+
+function normalizedManualSuggestTimeoutSeconds(): number {
+  const raw = Number.parseInt(manualSuggestTimeoutInput.value, 10);
+  const seconds = Number.isFinite(raw) ? raw : DEFAULT_MANUAL_SUGGEST_TIMEOUT_S;
+  return Math.min(MAX_MANUAL_SUGGEST_TIMEOUT_S, Math.max(MIN_MANUAL_SUGGEST_TIMEOUT_S, seconds));
+}
+
+function saveManualSuggestTimeout() {
+  const seconds = normalizedManualSuggestTimeoutSeconds();
+  manualSuggestTimeoutInput.value = String(seconds);
+  settings.manualSuggestTimeoutMs = seconds * 1_000;
+  manualSuggestTimeoutResult.textContent = '正在保存…';
+  manualSuggestTimeoutResult.className = 'result';
+  chrome.storage.sync
+    .set({ [SETTINGS_KEY]: settings })
+    .then(() => {
+      manualSuggestTimeoutResult.textContent = '已保存，之后的建议命令立即生效。';
+      manualSuggestTimeoutResult.className = 'result ok';
+    })
+    .catch((err) => {
+      manualSuggestTimeoutResult.textContent = `保存失败：${(err as Error).message}`;
+      manualSuggestTimeoutResult.className = 'result err';
+    });
+}
+
+manualSuggestTimeoutInput.addEventListener('change', saveManualSuggestTimeout);
 
 function saveAgentMode() {
   settings.agentMode = agentModeSelect.value === 'manual' ? 'manual' : 'approval';
